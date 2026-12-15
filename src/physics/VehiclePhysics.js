@@ -155,7 +155,18 @@ export class VehiclePhysics {
   }
 
   update(dt, worldHeightMap = null) {
-    if (dt > 0.1) dt = 0.1; // clamp delta time for stability
+    if (dt <= 0) return;
+    const clampedDt = Math.min(0.08, dt);
+    const maxStep = 1 / 60;
+    const steps = Math.min(4, Math.max(1, Math.ceil(clampedDt / maxStep)));
+    const subDt = clampedDt / steps;
+
+    for (let s = 0; s < steps; s++) {
+      this._step(subDt, worldHeightMap);
+    }
+  }
+
+  _step(dt, worldHeightMap = null) {
 
     // 1. Update orientation vectors (Three.js +Z forward, +Y up, +X left, -X right)
     this.forward.set(0, 0, 1).applyQuaternion(this.quaternion);

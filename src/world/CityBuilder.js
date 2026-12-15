@@ -1314,8 +1314,8 @@ export class CityBuilder {
 
   // ─── 12. POOLED LOCAL LIGHT SYSTEM (Realistic Inverse-Square Falloff) ──────
   setupDynamicLightPool() {
-    // 8 dynamic PointLights assigned to nearest streetlights/storefronts around player
-    const poolSize = 8;
+    // 3 dynamic PointLights assigned to nearest streetlights/storefronts around player (ground pools handle the rest)
+    const poolSize = 3;
     for (let i = 0; i < poolSize; i++) {
       const light = new THREE.PointLight(0xffcf88, 0, 28, 2);
       light.castShadow = false;

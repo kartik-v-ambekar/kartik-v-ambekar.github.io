@@ -2,7 +2,6 @@ import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { SoundSystem } from './audio/SoundSystem.js';
@@ -93,7 +92,7 @@ class Game {
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.25)); // High performance on Retina/4K
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap; // Realistic soft contact shadows
+    this.renderer.shadowMap.type = THREE.PCFShadowMap; // Fast crisp soft shadows
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.0;
     this.renderer.info.autoReset = false;
@@ -117,49 +116,10 @@ class Game {
     const renderPass = new RenderPass(this.scene, this.camera);
     this.composer.addPass(renderPass);
 
-    // Pass 2: GTAO (Ground Truth Ambient Occlusion) at half resolution for contact shadows & 60 FPS speed
-    const gtaoW = Math.max(256, Math.floor(window.innerWidth * 0.5));
-    const gtaoH = Math.max(256, Math.floor(window.innerHeight * 0.5));
-    this.gtaoPass = new GTAOPass(this.scene, this.camera, gtaoW, gtaoH);
-    this.gtaoPass.blendIntensity = 0.72;
-    this.gtaoPass.updateGtaoMaterial({
-      samples: 6,
-      radius: 2.2,
-      distanceFallOff: 1.0,
-      distanceExponent: 1.4
-    });
-    this.gtaoPass.updatePdMaterial({
-      samples: 8,
-      rings: 2
-    });
-    // Skip celestial sky dome, sun, moon, ocean, and ground light pools in the normal/depth pass
-    const origGtaoOverride = this.gtaoPass._overrideVisibility.bind(this.gtaoPass);
-    this.gtaoPass._overrideVisibility = () => {
-      origGtaoOverride();
-      const ignoreList = [
-        this.weather?.skyMesh,
-        this.weather?.sunMesh,
-        this.weather?.moonMesh,
-        this.weather?.clouds,
-        this.weather?.ocean,
-        this.weather?.foamWash,
-        this.birds?.group,
-        this.city?.instancedProps?.lightPoolMesh,
-        this.city?.distantSkylineGroup
-      ];
-      for (let i = 0; i < ignoreList.length; i++) {
-        const obj = ignoreList[i];
-        if (obj && obj.visible) {
-          obj.visible = false;
-          this.gtaoPass._visibilityCache.push(obj);
-        }
-      }
-    };
-    this.composer.addPass(this.gtaoPass);
-
-    // Pass 3: Tight miniature glow around lit window accents, cyan rings, kiosks & headlights
+    // Pass 2: Tight half-res bloom glow around lit window accents, cyan rings, kiosks & headlights
+    this.gtaoPass = null;
     this.bloomPass = new UnrealBloomPass(
-      new THREE.Vector2(window.innerWidth, window.innerHeight),
+      new THREE.Vector2(Math.max(256, Math.floor(window.innerWidth * 0.5)), Math.max(256, Math.floor(window.innerHeight * 0.5))),
       0.24,  // bloom strength (keeps cyan bands saturated rather than white-washed)
       0.36,  // bloom radius
       0.88   // bloom threshold
@@ -620,42 +580,66 @@ class Game {
         allVehicles.push(this.player.currentVehicle);
       }
 
-      // 4. Vehicle-to-Vehicle Physical Collision Resolution (Guaranteed No Overlapping / Phase-Through)
+      // 4. Dual-Sphere Bumper Collision Solver (Zero Side-by-Side or Bumper Overlap)
+      const axleOffset = 1.32;
+      const bumperMinDist = 2.16; // 1.08m radius per bumper sphere
+      const bumperMinDistSq = bumperMinDist * bumperMinDist;
+
       for (let i = 0; i < allVehicles.length; i++) {
         const v1 = allVehicles[i];
         if (v1.isDestroyed) continue;
+        const p1 = v1.physics.position;
+        const f1 = v1.physics.forward;
+
         for (let j = i + 1; j < allVehicles.length; j++) {
           const v2 = allVehicles[j];
           if (v2.isDestroyed) continue;
+          const p2 = v2.physics.position;
+          const f2 = v2.physics.forward;
 
-          const dx = v1.physics.position.x - v2.physics.position.x;
-          const dz = v1.physics.position.z - v2.physics.position.z;
-          const distSq = dx * dx + dz * dz;
-          const minSafeDist = 4.2; // Vehicle body bounding distance
-          if (distSq < minSafeDist * minSafeDist && distSq > 0.0001) {
-            const dist = Math.sqrt(distSq);
-            const nx = dx / dist;
-            const nz = dz / dist;
-            // Soft smooth separation without jittering
-            const overlap = Math.min(0.08, (minSafeDist - dist) * 0.25);
+          const cdx = p1.x - p2.x;
+          const cdz = p1.z - p2.z;
+          if (cdx * cdx + cdz * cdz > 49.0) continue; // >7m broadphase reject
 
-            // Push bodies apart gently
-            v1.physics.position.x += nx * overlap;
-            v1.physics.position.z += nz * overlap;
-            v2.physics.position.x -= nx * overlap;
-            v2.physics.position.z -= nz * overlap;
+          let bestPen = 0;
+          let nx = 0;
+          let nz = 0;
 
-            // Immediate sync to 3D visual mesh
-            v1.mesh.position.copy(v1.physics.position);
-            v2.mesh.position.copy(v2.physics.position);
+          for (const s1 of [axleOffset, -axleOffset]) {
+            const x1 = p1.x + f1.x * s1;
+            const z1 = p1.z + f1.z * s1;
+            for (const s2 of [axleOffset, -axleOffset]) {
+              const dx = x1 - (p2.x + f2.x * s2);
+              const dz = z1 - (p2.z + f2.z * s2);
+              const dSq = dx * dx + dz * dz;
+              if (dSq < bumperMinDistSq && dSq > 0.0001) {
+                const d = Math.sqrt(dSq);
+                const pen = bumperMinDist - d;
+                if (pen > bestPen) {
+                  bestPen = pen;
+                  nx = dx / d;
+                  nz = dz / d;
+                }
+              }
+            }
+          }
+
+          if (bestPen > 0) {
+            const overlap = Math.min(0.42, bestPen * 0.55);
+            p1.x += nx * overlap;
+            p1.z += nz * overlap;
+            p2.x -= nx * overlap;
+            p2.z -= nz * overlap;
+
+            v1.mesh.position.copy(p1);
+            v2.mesh.position.copy(p2);
 
             const dvx = v1.physics.linearVelocity.x - v2.physics.linearVelocity.x;
             const dvz = v1.physics.linearVelocity.z - v2.physics.linearVelocity.z;
             const impact = dvx * nx + dvz * nz;
             if (impact < 0) {
               if (impact < -1.8) {
-                // Dynamic crash impulse for high-speed impacts only
-                const impulse = -impact * 0.45;
+                const impulse = -impact * 0.48;
                 v1.physics.linearVelocity.x += nx * impulse;
                 v1.physics.linearVelocity.z += nz * impulse;
                 v2.physics.linearVelocity.x -= nx * impulse;
@@ -665,8 +649,7 @@ class Game {
                   this.sounds.playCrash(Math.min(1.0, Math.abs(impact) / 16));
                 }
               } else {
-                // Soft resting contact damping without elastic bounce (stops traffic jitter)
-                const cancel = impact * 0.5;
+                const cancel = impact * 0.55;
                 v1.physics.linearVelocity.x -= nx * cancel;
                 v1.physics.linearVelocity.z -= nz * cancel;
                 v2.physics.linearVelocity.x += nx * cancel;

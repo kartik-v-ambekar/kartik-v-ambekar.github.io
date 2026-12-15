@@ -125,11 +125,11 @@ export class TrafficManager {
             candZ = clamp(player.position.z + zOffset, lane.zMin + 10, lane.zMax - 10);
           }
 
-          // Check that no other car is within 22m of this spawn point
+          // Check that no other car is within 28m of this spawn point
           let isClear = true;
           this._candPt.set(candX, 0.0, candZ);
           for (let c = 0; c < this.vehicles.length; c++) {
-            if (this.vehicles[c].physics.position.distanceTo(this._candPt) < 22) {
+            if (this.vehicles[c].physics.position.distanceTo(this._candPt) < 28) {
               isClear = false;
               break;
             }
@@ -168,7 +168,7 @@ export class TrafficManager {
           }
         }
 
-        // Long-range sensor (up to 28m) to detect vehicles ahead in lane
+        // Long-range sensor (up to 30m) to detect vehicles ahead in lane
         for (let j = 0; j < this.vehicles.length; j++) {
           if (i === j) continue;
           const other = this.vehicles[j];
@@ -176,8 +176,9 @@ export class TrafficManager {
           const fwdDist = this._vTmp1.dot(fwd);
           const lateralDist = Math.abs(this._vTmp1.x * fwd.z - this._vTmp1.z * fwd.x);
 
-          if (fwdDist > 0 && fwdDist < 28.0 && lateralDist < 3.2) {
-            if (fwdDist < obstacleAheadDist) obstacleAheadDist = fwdDist;
+          if (fwdDist > -1.0 && fwdDist < 30.0 && lateralDist < 3.6) {
+            const adjDist = Math.max(0, fwdDist);
+            if (adjDist < obstacleAheadDist) obstacleAheadDist = adjDist;
           }
         }
 
@@ -185,37 +186,39 @@ export class TrafficManager {
         this._vTmp1.subVectors(player.position, v.physics.position);
         const playerFwdDist = this._vTmp1.dot(fwd);
         const playerLatDist = Math.abs(this._vTmp1.x * fwd.z - this._vTmp1.z * fwd.x);
-        if (playerFwdDist > 0 && playerFwdDist < 28.0 && playerLatDist < 3.5) {
-          if (playerFwdDist < obstacleAheadDist) obstacleAheadDist = playerFwdDist;
+        if (playerFwdDist > -0.5 && playerFwdDist < 30.0 && playerLatDist < 3.8) {
+          const adjPlayerDist = Math.max(0, playerFwdDist);
+          if (adjPlayerDist < obstacleAheadDist) obstacleAheadDist = adjPlayerDist;
         }
 
         // Detect pedestrian crossing ahead only when near player
-        if (distToPlayer < 90) {
+        if (distToPlayer < 95) {
           for (let k = 0; k < this.pedestrians.length; k++) {
             const ped = this.pedestrians[k];
             if (ped.isDead || !ped.mesh.visible) continue;
             this._vTmp1.subVectors(ped.position, v.physics.position);
             const pedFwdDist = this._vTmp1.dot(fwd);
             const pedLatDist = Math.abs(this._vTmp1.x * fwd.z - this._vTmp1.z * fwd.x);
-            if (pedFwdDist > 0 && pedFwdDist < 18.0 && pedLatDist < 3.0) {
+            if (pedFwdDist > 0 && pedFwdDist < 18.0 && pedLatDist < 3.2) {
               if (pedFwdDist < obstacleAheadDist) obstacleAheadDist = pedFwdDist;
             }
           }
         }
 
-        // Smooth progressive braking: NEVER bump into obstacle ahead
+        // Smooth progressive dt-consistent braking: NEVER bump or chop into stops
         const targetCruiseSpeed = 14.5; // ~32 mph
-        if (obstacleAheadDist < 7.5) {
-          // Full stop with safe clearance
+        if (obstacleAheadDist < 8.2) {
           v.physics.throttleInput = 0;
           v.physics.brakeInput = 1.0;
-          v.physics.linearVelocity.multiplyScalar(0.85); // Prevent sliding into stop line
-        } else if (obstacleAheadDist < 26.0) {
-          // Smooth progressive decel
+          if (v.physics.speed < 2.5) {
+            const damp = Math.pow(0.02, dt);
+            v.physics.linearVelocity.multiplyScalar(damp);
+          }
+        } else if (obstacleAheadDist < 28.0) {
           v.physics.throttleInput = 0;
-          v.physics.brakeInput = clamp(1.4 * (1.0 - (obstacleAheadDist / 26.0)), 0.25, 1.0);
+          v.physics.brakeInput = clamp(1.35 * (1.0 - (obstacleAheadDist / 28.0)), 0.22, 1.0);
         } else if (v.physics.speed < targetCruiseSpeed) {
-          v.physics.throttleInput = 0.52;
+          v.physics.throttleInput = 0.54;
           v.physics.brakeInput = 0;
         } else {
           v.physics.throttleInput = 0.08;
@@ -244,10 +247,11 @@ export class TrafficManager {
         ? (v.physics.steeringInput > 0 ? 'left' : 'right')
         : 'off';
 
-      if (distToPlayer > 118 && !v.isDestroyed && v.assignedLane) {
-        // Lightweight distant lane cruise without 4-wheel suspension raycasts
-        const cruiseStep = (v.physics.throttleInput > 0 ? 11.5 : 0) * dt;
-        v.physics.position.addScaledVector(v.physics.forward, cruiseStep);
+      if (distToPlayer > 165 && !v.isDestroyed && v.assignedLane) {
+        // Distant off-LOD cruise maintains velocity cleanly until recycled
+        const cruiseSpeed = v.physics.brakeInput > 0.5 ? 0 : Math.max(v.physics.speed, 13.0);
+        v.physics.linearVelocity.copy(v.physics.forward).multiplyScalar(cruiseSpeed);
+        v.physics.position.addScaledVector(v.physics.linearVelocity, dt);
         v.mesh.position.copy(v.physics.position);
         v.mesh.quaternion.copy(v.physics.quaternion);
       } else {

@@ -745,13 +745,13 @@ export class BuildingGenerator {
     });
 
     this._commitBucket(group, wallGeos, structMat, true, true);
-    this._commitBucket(group, revealGeos, this.darkSlateMat, true, true);
-    this._commitBucket(group, darkGeos, this.darkGlassMat, true, true);
+    this._commitBucket(group, revealGeos, this.darkSlateMat, false, true);
+    this._commitBucket(group, darkGeos, this.darkGlassMat, false, true);
     this._commitBucket(group, cyanGeos, this.cyanGlassMat, false, true);
     this._commitBucket(group, warmGeos, this.lobbyGlassMat, false, true);
-    this._commitBucket(group, roofGeos, this.roofDeckMat, true, true);
-    this._commitBucket(group, hvacGeos, this.hvacMat, true, true);
-    this._commitBucket(group, metalGeos, this.steelLightMat, true, true);
+    this._commitBucket(group, roofGeos, this.roofDeckMat, false, true);
+    this._commitBucket(group, hvacGeos, this.hvacMat, false, true);
+    this._commitBucket(group, metalGeos, this.steelLightMat, false, true);
 
     if (t.brand && neonMaterials) {
       const sign = this._createArchitecturalSign(t.brand, 0x4ff6ff, neonMaterials);
@@ -884,16 +884,16 @@ export class BuildingGenerator {
     const wallMat = this._getSolidMat(h.color, 0.78, 0.04, this.assets.concreteFacadeMaps.albedoMap);
 
     this._commitBucket(group, wallGeos, wallMat, true, true);
-    this._commitBucket(group, revealGeos, this.darkSlateMat, true, true);
-    this._commitBucket(group, darkGeos, this.darkGlassMat, true, true);
+    this._commitBucket(group, revealGeos, this.darkSlateMat, false, true);
+    this._commitBucket(group, darkGeos, this.darkGlassMat, false, true);
     this._commitBucket(group, amberGeos, this.warmAmberMat, false, true);
     this._commitBucket(group, honeyGeos, this.warmHoneyMat, false, true);
     this._commitBucket(group, peachGeos, this.warmPeachMat, false, true);
-    this._commitBucket(group, trimGeos, this.hvacMat, true, true);
+    this._commitBucket(group, trimGeos, this.hvacMat, false, true);
     this._commitBucket(group, balcGlassGeos, this.balconyGlassMat, false, true);
-    this._commitBucket(group, roofGeos, this.roofDeckMat, true, true);
-    this._commitBucket(group, hvacGeos, this.hvacMat, true, true);
-    this._commitBucket(group, metalGeos, this.charcoalFrameMat, true, true);
+    this._commitBucket(group, roofGeos, this.roofDeckMat, false, true);
+    this._commitBucket(group, hvacGeos, this.hvacMat, false, true);
+    this._commitBucket(group, metalGeos, this.charcoalFrameMat, false, true);
 
     group.position.set(x, 0, h.z);
     return {
@@ -979,14 +979,14 @@ export class BuildingGenerator {
     const wallMat = this._getSolidMat(c.col, 0.84, 0.04, this.assets.masonryMaps.albedoMap);
 
     this._commitBucket(group, wallGeos, wallMat, true, true);
-    this._commitBucket(group, revealGeos, this.darkSlateMat, true, true);
-    this._commitBucket(group, darkGeos, this.darkGlassMat, true, true);
+    this._commitBucket(group, revealGeos, this.darkSlateMat, false, true);
+    this._commitBucket(group, darkGeos, this.darkGlassMat, false, true);
     this._commitBucket(group, amberGeos, this.warmAmberMat, false, true);
     this._commitBucket(group, honeyGeos, this.warmHoneyMat, false, true);
     this._commitBucket(group, peachGeos, this.warmPeachMat, false, true);
-    this._commitBucket(group, roofGeos, this.roofDeckMat, true, true);
-    this._commitBucket(group, hvacGeos, this.hvacMat, true, true);
-    this._commitBucket(group, metalGeos, this.steelLightMat, true, true);
+    this._commitBucket(group, roofGeos, this.roofDeckMat, false, true);
+    this._commitBucket(group, hvacGeos, this.hvacMat, false, true);
+    this._commitBucket(group, metalGeos, this.steelLightMat, false, true);
 
     group.position.set(c.x, 0, c.z);
     return {

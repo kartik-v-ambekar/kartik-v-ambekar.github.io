@@ -23,6 +23,8 @@ export class Vehicle {
   static _playerSpotRig = null;
   static _policeSirenRig = null;
   static _lodTrimMat = null;
+  static _lodGlassMat = null;
+  static _lodRimMat = null;
 
   static _ensurePlayerSpotRig(scene) {
     if (Vehicle._playerSpotRig || !scene) return Vehicle._playerSpotRig;
@@ -257,15 +259,16 @@ export class Vehicle {
       return;
     }
 
-    // Grounded sleek silhouette placeholder during async GLB fetch (keeps Frame 0 physics intact)
+    // Grounded sleek sculpted silhouette while this model's GLB streams independently
     this._buildAsyncFallback();
-    VehicleAssetManager.preloadAll().then(() => {
+    VehicleAssetManager.loadTemplate(key).then((tpl) => {
       if (this.isDestroyed) return;
-      const tpl = VehicleAssetManager.getTemplateSync(key);
       if (tpl) {
         this._clearBodyAndWheels();
         this._buildFromTemplate(tpl);
       }
+    }).catch((err) => {
+      console.warn(`Could not load vehicle GLB '${key}':`, err);
     });
   }
 
@@ -286,12 +289,38 @@ export class Vehicle {
 
   _buildAsyncFallback() {
     const fb = new THREE.Group();
-    const mat = new THREE.MeshStandardMaterial({ color: this.mainColor, metalness: 0.7, roughness: 0.25 });
-    const body = new THREE.Mesh(new THREE.BoxGeometry(1.98, 0.72, 4.65), mat);
-    body.position.y = 0.56;
-    const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.62, 0.48, 2.35), new THREE.MeshStandardMaterial({ color: 0x111924, roughness: 0.15 }));
-    cabin.position.set(0, 1.08, -0.15);
-    fb.add(body, cabin);
+    const isSuv = this.type === 'suv';
+    const isSuper = this.type === 'supercar';
+    const sil = VehicleAssetManager.buildSculptedSilhouetteGeos({
+      width: isSuv ? 2.12 : 1.98,
+      height: isSuv ? 1.62 : (isSuper ? 1.18 : 1.40),
+      length: isSuv ? 4.88 : 4.68,
+      isSupercar: isSuper
+    });
+    const paintMat = new THREE.MeshPhysicalMaterial({
+      color: this.mainColor,
+      metalness: 0.7,
+      roughness: 0.18,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.08
+    });
+    const glassMat = new THREE.MeshStandardMaterial({
+      color: 0x101824,
+      metalness: 0.85,
+      roughness: 0.08,
+      transparent: true,
+      opacity: 0.78
+    });
+    const darkMat = new THREE.MeshStandardMaterial({ color: 0x161a22, roughness: 0.55, metalness: 0.35 });
+    const rimMat = new THREE.MeshStandardMaterial({ color: 0xcfd6df, metalness: 0.88, roughness: 0.22 });
+
+    fb.add(new THREE.Mesh(sil.lowPaintGeo, paintMat));
+    fb.add(new THREE.Mesh(sil.lowGlassGeo, glassMat));
+    fb.add(new THREE.Mesh(sil.lowDarkGeo, darkMat));
+    if (sil.lowRimGeo) fb.add(new THREE.Mesh(sil.lowRimGeo, rimMat));
+    if (sil.lowHeadGeo) fb.add(new THREE.Mesh(sil.lowHeadGeo, new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff3d1, emissiveIntensity: 1.2 })));
+    if (sil.lowTailGeo) fb.add(new THREE.Mesh(sil.lowTailGeo, new THREE.MeshStandardMaterial({ color: 0xaa1118, emissive: 0xff1620, emissiveIntensity: 1.0 })));
+
     this.bodyMesh.add(fb);
     this._fallbackGroup = fb;
   }
@@ -394,9 +423,18 @@ export class Vehicle {
       chassisGroup.add(new THREE.Mesh(tpl.taillightGeo, this.taillightMat));
     }
 
-    // 4b. Mid-LOD (28m..72m) & Low-LOD (72m..165m) Proxies
+    // 4b. Smooth Mid-LOD (40m..115m) & Sculpted Curved Low-LOD (115m..200m) Proxies
     if (!Vehicle._lodTrimMat) {
       Vehicle._lodTrimMat = new THREE.MeshStandardMaterial({ color: 0x181e26, roughness: 0.45, metalness: 0.45 });
+      Vehicle._lodGlassMat = new THREE.MeshStandardMaterial({
+        color: 0x0e1622,
+        metalness: 0.88,
+        roughness: 0.08,
+        envMapIntensity: 1.9,
+        transparent: true,
+        opacity: 0.76
+      });
+      Vehicle._lodRimMat = new THREE.MeshStandardMaterial({ color: 0xcbd2db, metalness: 0.88, roughness: 0.20 });
     }
     if (tpl.midLod) {
       this.midLodGroup.scale.setScalar(visualScale);
@@ -405,6 +443,9 @@ export class Vehicle {
       }
       if (tpl.midLod.secGeo) {
         this.midLodGroup.add(new THREE.Mesh(tpl.midLod.secGeo, secMat));
+      }
+      if (tpl.midLod.glassGeo) {
+        this.midLodGroup.add(new THREE.Mesh(tpl.midLod.glassGeo, Vehicle._lodGlassMat));
       }
       if (tpl.midLod.darkGeo) {
         this.midLodGroup.add(new THREE.Mesh(tpl.midLod.darkGeo, Vehicle._lodTrimMat));
@@ -422,8 +463,14 @@ export class Vehicle {
       if (tpl.lowLod.lowPaintGeo) {
         this.lowLodGroup.add(new THREE.Mesh(tpl.lowLod.lowPaintGeo, this.paintMaterial));
       }
+      if (tpl.lowLod.lowGlassGeo) {
+        this.lowLodGroup.add(new THREE.Mesh(tpl.lowLod.lowGlassGeo, Vehicle._lodGlassMat));
+      }
       if (tpl.lowLod.lowDarkGeo) {
         this.lowLodGroup.add(new THREE.Mesh(tpl.lowLod.lowDarkGeo, Vehicle._lodTrimMat));
+      }
+      if (tpl.lowLod.lowRimGeo) {
+        this.lowLodGroup.add(new THREE.Mesh(tpl.lowLod.lowRimGeo, Vehicle._lodRimMat));
       }
       if (tpl.lowLod.lowHeadGeo) {
         this.lowLodGroup.add(new THREE.Mesh(tpl.lowLod.lowHeadGeo, this.headlightMat));
@@ -566,7 +613,15 @@ export class Vehicle {
   }
 
   setDetailDistance(dist, isPlayerVehicle = false) {
-    if (isPlayerVehicle || dist <= 26) {
+    if (!this._glbMounted) {
+      this.mesh.visible = isPlayerVehicle || dist <= 200;
+      this.bodyMesh.visible = true;
+      this.midLodGroup.visible = false;
+      this.lowLodGroup.visible = false;
+      return;
+    }
+
+    if (isPlayerVehicle || dist <= 40) {
       this.mesh.visible = true;
       this.bodyMesh.visible = true;
       this.midLodGroup.visible = false;
@@ -577,8 +632,8 @@ export class Vehicle {
           this.wheelRig[key].steerPivot.visible = true;
         }
       }
-      this.setShadowCasting(isPlayerVehicle || dist <= 24);
-    } else if (dist <= 72) {
+      this.setShadowCasting(isPlayerVehicle || dist <= 26);
+    } else if (dist <= 115) {
       this.mesh.visible = true;
       const hasMid = this.midLodGroup.children.length > 0;
       this.bodyMesh.visible = !hasMid;
@@ -591,7 +646,7 @@ export class Vehicle {
         }
       }
       this.setShadowCasting(false);
-    } else if (dist <= 165) {
+    } else if (dist <= 200) {
       this.mesh.visible = true;
       this.bodyMesh.visible = false;
       this.midLodGroup.visible = false;

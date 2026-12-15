@@ -15,6 +15,7 @@ import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferG
  */
 export class VehicleAssetManager {
   static _cache = new Map();
+  static _pending = new Map();
   static _loadingPromise = null;
   static _loader = null;
 
@@ -23,19 +24,25 @@ export class VehicleAssetManager {
       url: '/models/hero_sedan.glb',
       rotateY: 0,
       scale: 1.0,
-      hiddenPattern: /engine|radiator|frame-|shock-absorber|spring|suspension-|car-bottom/i
+      hiddenPattern: /engine|radiator|frame-|shock-absorber|spring|suspension-|car-bottom|windshield wiper/i,
+      lod0PaintKeep: 0.56,
+      lod0TrimKeep: 0.42
     },
     luxury_coupe: {
       url: '/models/luxury_sedan.glb',
       rotateY: 0,
       scale: 0.90,
-      hiddenPattern: /^Engine$|InteriorPedal|InteriorFloormats|BodyWindshieldWipers|BrakePad|BodyHoodInterior|BodyUnderside|InteriorFloor|InteriorCage|BodyHoodUnder|InteriorRearHatch|InteriorRearPanels/i
+      hiddenPattern: /^Engine$|InteriorPedal|InteriorFloormats|BodyWindshieldWipers|BrakePad|BodyHoodInterior|BodyUnderside|InteriorFloor|InteriorCage|BodyHoodUnder|InteriorRearHatch|InteriorRearPanels|InteriorSeatsFrame|InteriorMid/i,
+      lod0PaintKeep: 0.52,
+      lod0TrimKeep: 0.34
     },
     supercar: {
       url: '/models/supercar.glb',
       rotateY: Math.PI,
       scale: 1.05,
-      hiddenPattern: /carpet|interior_light|interior_dark|steering_|^brakes$|leather/i
+      hiddenPattern: /carpet|interior_light|interior_dark|steering_|^brakes$|leather/i,
+      lod0PaintKeep: 0.36,
+      lod0TrimKeep: 0.28
     }
   };
 
@@ -74,11 +81,24 @@ export class VehicleAssetManager {
     }
     if (typeof window === 'undefined') return null;
 
-    const loader = VehicleAssetManager._getLoader();
-    const gltf = await loader.loadAsync(spec.url);
-    const template = await VehicleAssetManager._buildTemplate(key, gltf.scene, spec);
-    VehicleAssetManager._cache.set(key, template);
-    return template;
+    if (VehicleAssetManager._pending.has(key)) {
+      return VehicleAssetManager._pending.get(key);
+    }
+
+    const promise = (async () => {
+      const loader = VehicleAssetManager._getLoader();
+      const gltf = await loader.loadAsync(spec.url);
+      const template = await VehicleAssetManager._buildTemplate(key, gltf.scene, spec);
+      VehicleAssetManager._cache.set(key, template);
+      VehicleAssetManager._pending.delete(key);
+      return template;
+    })().catch((err) => {
+      VehicleAssetManager._pending.delete(key);
+      throw err;
+    });
+
+    VehicleAssetManager._pending.set(key, promise);
+    return promise;
   }
 
   static async _simplifySmooth(geo, keepRatio, maxError = 0.012, minTris = 900) {
@@ -421,7 +441,7 @@ export class VehicleAssetManager {
       }
 
       const hubInv = new THREE.Matrix4().makeTranslation(-hub.x, -hub.y, -hub.z);
-      const bakeRelative = (items) => {
+      const bakeRelative = async (items, keepRatio = 0.45) => {
         const byMat = new Map();
         for (const it of items) {
           const g = it.obj.geometry.clone();
@@ -434,8 +454,15 @@ export class VehicleAssetManager {
         }
         const parts = [];
         for (const [mat, geos] of byMat.entries()) {
-          const merged = VehicleAssetManager._mergeNormalized(geos);
+          let merged = VehicleAssetManager._mergeNormalized(geos);
           if (merged) {
+            if (keepRatio < 0.99) {
+              const simplified = await VehicleAssetManager._simplifySmooth(merged, keepRatio, 0.005, 1100);
+              if (simplified !== merged) {
+                merged.dispose();
+                merged = simplified;
+              }
+            }
             VehicleAssetManager._tuneMaterial(mat, 'wheel', key);
             parts.push({ geometry: merged, material: mat });
           }
@@ -443,11 +470,12 @@ export class VehicleAssetManager {
         return parts;
       };
 
+      const wheelKeep = key === 'supercar' ? 0.30 : (key === 'luxury_coupe' ? 0.28 : 0.48);
       wheelSlots[slot] = {
         hub: new THREE.Vector3(hub.x, radius, hub.z),
         radius,
-        spinParts: bakeRelative(wheelMeshesTemp[slot]),
-        caliperParts: bakeRelative(caliperMeshesTemp[slot])
+        spinParts: await bakeRelative(wheelMeshesTemp[slot], wheelKeep),
+        caliperParts: await bakeRelative(caliperMeshesTemp[slot], 0.30)
       };
     }
 
@@ -509,36 +537,81 @@ export class VehicleAssetManager {
       }
     }
 
-    // Keep LOD0 100% factory smooth (zero decimation distortion on visible chassis/wheels)
+    // Gentle border-locked LOD0 optimization preserves factory curvature while slashing GPU vertex load 3x-5x
     const staticParts = [];
     const midDarkParts = [];
+    const midGlassParts = [];
+    const trimKeep = spec.lod0TrimKeep ?? 0.45;
+    const paintKeep = spec.lod0PaintKeep ?? 0.55;
+
     for (const [mat, bucket] of staticBuckets.entries()) {
-      const merged = VehicleAssetManager._mergeNormalized(bucket.geos);
+      let merged = VehicleAssetManager._mergeNormalized(bucket.geos);
       if (merged) {
+        if (bucket.role !== 'glass' && bucket.role !== 'tail_glass' && trimKeep < 0.99) {
+          const opt = await VehicleAssetManager._simplifySmooth(merged, trimKeep, 0.005, 1100);
+          if (opt !== merged) {
+            merged.dispose();
+            merged = opt;
+          }
+        }
         staticParts.push({
           geometry: merged,
           material: mat,
-          castShadow: bucket.role !== 'glass' && bucket.role !== 'tail_glass',
+          // Main body paint meshes already cast clean car shadow; skip micro trim/lights/glass in shadow map
+          castShadow: false,
           receiveShadow: bucket.role !== 'tail_glass',
           renderOrder: bucket.role === 'glass' || bucket.role === 'tail_glass' ? 1 : 0
         });
-        if (bucket.role !== 'glass' && bucket.role !== 'tail_glass') {
+        if (bucket.role === 'glass') {
+          midGlassParts.push(merged.clone());
+        } else if (bucket.role !== 'tail_glass') {
           midDarkParts.push(merged.clone());
         }
       }
     }
 
-    const paintPrimaryGeo = VehicleAssetManager._mergeNormalized(paintPrimaryGeos);
-    const paintSecondaryGeo = VehicleAssetManager._mergeNormalized(paintSecondaryGeos);
-    const lowLod = VehicleAssetManager._buildLowLodGeos(fullBox, wheelSlots);
+    let paintPrimaryGeo = VehicleAssetManager._mergeNormalized(paintPrimaryGeos);
+    if (paintPrimaryGeo && paintKeep < 0.99) {
+      const optP = await VehicleAssetManager._simplifySmooth(paintPrimaryGeo, paintKeep, 0.004, 1800);
+      if (optP !== paintPrimaryGeo) {
+        paintPrimaryGeo.dispose();
+        paintPrimaryGeo = optP;
+      }
+    }
 
-    // Build Mid-LOD (26m..72m) once from clean LOD0 geometry using LockBorder + tight error bound
+    let paintSecondaryGeo = VehicleAssetManager._mergeNormalized(paintSecondaryGeos);
+    if (paintSecondaryGeo && paintKeep < 0.99) {
+      const optS = await VehicleAssetManager._simplifySmooth(paintSecondaryGeo, paintKeep, 0.004, 1200);
+      if (optS !== paintSecondaryGeo) {
+        paintSecondaryGeo.dispose();
+        paintSecondaryGeo = optS;
+      }
+    }
+
+    const lowLod = VehicleAssetManager.buildSculptedSilhouetteGeos({
+      width: fullBox.max.x - fullBox.min.x,
+      height: fullBox.max.y - fullBox.min.y,
+      length: fullBox.max.z - fullBox.min.z,
+      wheelSlots,
+      isSupercar: key === 'supercar'
+    });
+
+    // Build smooth Mid-LOD (38m..110m) preserving body curves, glass & wheels
     const midPaintGeo = paintPrimaryGeo
-      ? await VehicleAssetManager._simplifySmooth(paintPrimaryGeo, 0.34, 0.010, 900)
+      ? await VehicleAssetManager._simplifySmooth(paintPrimaryGeo, 0.36, 0.010, 900)
       : null;
     const midSecGeo = paintSecondaryGeo
-      ? await VehicleAssetManager._simplifySmooth(paintSecondaryGeo, 0.34, 0.010, 600)
+      ? await VehicleAssetManager._simplifySmooth(paintSecondaryGeo, 0.36, 0.010, 600)
       : null;
+
+    let midGlassGeo = midGlassParts.length ? VehicleAssetManager._mergeNormalized(midGlassParts) : null;
+    if (midGlassGeo) {
+      const gOpt = await VehicleAssetManager._simplifySmooth(midGlassGeo, 0.45, 0.010, 500);
+      if (gOpt !== midGlassGeo) {
+        midGlassGeo.dispose();
+        midGlassGeo = gOpt;
+      }
+    }
 
     let midTrimGeo = midDarkParts.length ? VehicleAssetManager._mergeNormalized(midDarkParts) : null;
     if (midTrimGeo) {
@@ -550,7 +623,7 @@ export class VehicleAssetManager {
     }
     const midDarkGeos = [];
     if (midTrimGeo) midDarkGeos.push(midTrimGeo);
-    if (lowLod.lowWheelsGeo) midDarkGeos.push(lowLod.lowWheelsGeo);
+    if (lowLod.lowWheelsGeo) midDarkGeos.push(lowLod.lowWheelsGeo.clone());
     const midDarkGeo = midDarkGeos.length ? VehicleAssetManager._mergeNormalized(midDarkGeos) : null;
 
     return {
@@ -572,53 +645,118 @@ export class VehicleAssetManager {
       reverseGeo: VehicleAssetManager._mergeNormalized(reverseGeos),
       indLeftGeo: VehicleAssetManager._mergeNormalized(indLeftGeos),
       indRightGeo: VehicleAssetManager._mergeNormalized(indRightGeos),
-      midLod: { paintGeo: midPaintGeo, secGeo: midSecGeo, darkGeo: midDarkGeo },
+      midLod: { paintGeo: midPaintGeo, secGeo: midSecGeo, glassGeo: midGlassGeo, darkGeo: midDarkGeo },
       lowLod
     };
   }
 
-  static _buildLowLodGeos(box, wheelSlots) {
-    const w = Math.max(1.6, box.max.x - box.min.x);
-    const h = Math.max(1.1, box.max.y - box.min.y);
-    const l = Math.max(3.4, box.max.z - box.min.z);
+  /**
+   * Generates a sleek curved aerodynamic ExtrudeGeometry car silhouette (replaces blocky 2-box placeholders).
+   * Used both for distant LOD2 (>110m) and instant async placeholder during initial GLB stream.
+   */
+  static buildSculptedSilhouetteGeos({ width = 1.98, height = 1.38, length = 4.68, wheelSlots = null, isSupercar = false } = {}) {
+    const w = Math.max(1.6, width);
+    const h = Math.max(1.05, height);
+    const l = Math.max(3.4, length);
 
-    const lowerBody = new THREE.BoxGeometry(w * 0.96, h * 0.44, l * 0.96);
-    lowerBody.translate(0, h * 0.36, 0);
-    const cabinBody = new THREE.BoxGeometry(w * 0.80, h * 0.34, l * 0.48);
-    cabinBody.translate(0, h * 0.72, -l * 0.05);
-    const lowPaintGeo = VehicleAssetManager._mergeNormalized([lowerBody, cabinBody]);
+    // 2D Side profile (x_2d = forward +Z, y_2d = up +Y)
+    const bodyShape = new THREE.Shape();
+    const ySkirt = Math.max(0.14, h * 0.14);
+    const yHood = isSupercar ? h * 0.44 : h * 0.50;
+    const yCowl = isSupercar ? h * 0.54 : h * 0.59;
+    const yRoof = h * 0.94;
+    const yTrunk = isSupercar ? h * 0.58 : h * 0.62;
 
+    bodyShape.moveTo(-l * 0.45, ySkirt);
+    bodyShape.lineTo(l * 0.46, ySkirt);
+    bodyShape.quadraticCurveTo(l * 0.51, ySkirt + 0.08, l * 0.49, yHood * 0.72);
+    bodyShape.quadraticCurveTo(l * 0.46, yHood, l * 0.21, yCowl);
+    bodyShape.quadraticCurveTo(l * 0.08, yRoof, -l * 0.02, yRoof);
+    bodyShape.quadraticCurveTo(-l * 0.20, yRoof, -l * 0.34, yTrunk * 1.15);
+    bodyShape.quadraticCurveTo(-l * 0.46, yTrunk, -l * 0.50, yTrunk * 0.78);
+    bodyShape.quadraticCurveTo(-l * 0.51, ySkirt + 0.06, -l * 0.45, ySkirt);
+
+    const bevelT = Math.min(0.14, w * 0.065);
+    const bodyDepth = Math.max(0.8, w * 0.94 - bevelT * 2);
+    const lowPaintGeo = new THREE.ExtrudeGeometry(bodyShape, {
+      depth: bodyDepth,
+      bevelEnabled: true,
+      bevelThickness: bevelT,
+      bevelSize: 0.055,
+      bevelSegments: 2,
+      curveSegments: 5
+    });
+    lowPaintGeo.translate(0, 0, -bodyDepth * 0.5);
+    lowPaintGeo.rotateY(-Math.PI / 2);
+
+    // Wraparound tinted greenhouse glass band seated cleanly over cabin pillars
+    const glassShape = new THREE.Shape();
+    glassShape.moveTo(-l * 0.32, yCowl + 0.03);
+    glassShape.lineTo(l * 0.20, yCowl + 0.02);
+    glassShape.quadraticCurveTo(l * 0.06, yRoof - 0.02, -l * 0.02, yRoof - 0.02);
+    glassShape.quadraticCurveTo(-l * 0.18, yRoof - 0.03, -l * 0.32, yCowl + 0.03);
+
+    const glassDepth = Math.max(0.6, w * 0.80);
+    const lowGlassGeo = new THREE.ExtrudeGeometry(glassShape, {
+      depth: glassDepth,
+      bevelEnabled: true,
+      bevelThickness: 0.04,
+      bevelSize: 0.025,
+      bevelSegments: 1,
+      curveSegments: 4
+    });
+    lowGlassGeo.translate(0, 0, -glassDepth * 0.5);
+    lowGlassGeo.rotateY(-Math.PI / 2);
+
+    // Dark lower aero splitter/diffuser + 4 sculpted cylindrical wheels
     const darkParts = [];
-    const glassBand = new THREE.BoxGeometry(w * 0.82, h * 0.25, l * 0.44);
-    glassBand.translate(0, h * 0.71, -l * 0.05);
-    darkParts.push(glassBand);
+    const underTray = new THREE.BoxGeometry(w * 0.90, 0.10, l * 0.94);
+    underTray.translate(0, ySkirt * 0.72, 0);
+    darkParts.push(underTray);
 
     const wheelGeos = [];
+    const rimParts = [];
+    const defaultHalfW = w * 0.43;
+    const defaultHalfL = l * 0.31;
+    const fallbackHubs = {
+      FL: { hub: new THREE.Vector3(defaultHalfW, 0.33, defaultHalfL), radius: 0.33 },
+      FR: { hub: new THREE.Vector3(-defaultHalfW, 0.33, defaultHalfL), radius: 0.33 },
+      RL: { hub: new THREE.Vector3(defaultHalfW, 0.33, -defaultHalfL), radius: 0.33 },
+      RR: { hub: new THREE.Vector3(-defaultHalfW, 0.33, -defaultHalfL), radius: 0.33 }
+    };
+
     for (const slot of ['FL', 'FR', 'RL', 'RR']) {
-      const sd = wheelSlots[slot];
+      const sd = wheelSlots?.[slot] || fallbackHubs[slot];
       if (!sd) continue;
-      const r = sd.radius || 0.34;
-      const cyl = new THREE.CylinderGeometry(r, r, 0.26, 12);
+      const r = sd.radius || 0.33;
+      const cyl = new THREE.CylinderGeometry(r, r, 0.25, 14);
       cyl.rotateZ(Math.PI / 2);
       cyl.translate(sd.hub.x, sd.hub.y, sd.hub.z);
       wheelGeos.push(cyl);
       darkParts.push(cyl.clone());
+
+      const rim = new THREE.CylinderGeometry(r * 0.62, r * 0.62, 0.265, 10);
+      rim.rotateZ(Math.PI / 2);
+      rim.translate(sd.hub.x, sd.hub.y, sd.hub.z);
+      rimParts.push(rim);
     }
+
     const lowWheelsGeo = VehicleAssetManager._mergeNormalized(wheelGeos);
     const lowDarkGeo = VehicleAssetManager._mergeNormalized(darkParts);
+    const lowRimGeo = VehicleAssetManager._mergeNormalized(rimParts);
 
-    const hlL = new THREE.BoxGeometry(w * 0.22, 0.14, 0.12);
-    hlL.translate(w * 0.32, h * 0.44, l * 0.47);
-    const hlR = new THREE.BoxGeometry(w * 0.22, 0.14, 0.12);
-    hlR.translate(-w * 0.32, h * 0.44, l * 0.47);
+    const hlL = new THREE.BoxGeometry(w * 0.20, 0.10, 0.08);
+    hlL.translate(w * 0.33, yHood * 0.78, l * 0.49);
+    const hlR = new THREE.BoxGeometry(w * 0.20, 0.10, 0.08);
+    hlR.translate(-w * 0.33, yHood * 0.78, l * 0.49);
     const lowHeadGeo = VehicleAssetManager._mergeNormalized([hlL, hlR]);
 
-    const tlL = new THREE.BoxGeometry(w * 0.24, 0.14, 0.12);
-    tlL.translate(w * 0.32, h * 0.48, -l * 0.47);
-    const tlR = new THREE.BoxGeometry(w * 0.24, 0.14, 0.12);
-    tlR.translate(-w * 0.32, h * 0.48, -l * 0.47);
+    const tlL = new THREE.BoxGeometry(w * 0.24, 0.11, 0.08);
+    tlL.translate(w * 0.33, yTrunk * 0.84, -l * 0.49);
+    const tlR = new THREE.BoxGeometry(w * 0.24, 0.11, 0.08);
+    tlR.translate(-w * 0.33, yTrunk * 0.84, -l * 0.49);
     const lowTailGeo = VehicleAssetManager._mergeNormalized([tlL, tlR]);
 
-    return { lowPaintGeo, lowDarkGeo, lowWheelsGeo, lowHeadGeo, lowTailGeo };
+    return { lowPaintGeo, lowGlassGeo, lowDarkGeo, lowRimGeo, lowWheelsGeo, lowHeadGeo, lowTailGeo };
   }
 }

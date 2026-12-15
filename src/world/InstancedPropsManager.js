@@ -328,7 +328,7 @@ export class InstancedPropsManager {
 
     const poleGeo = mergeGeometries([basePlinth, pole, arm1, arm2, head], false);
     const lightMesh = new THREE.InstancedMesh(poleGeo, this.steelMat, count);
-    lightMesh.castShadow = true;
+    lightMesh.castShadow = false;
 
     // 2. Warm LED Luminaire Lens underneath Cobra-Head Housing
     const bulbGeo = new THREE.CylinderGeometry(0.22, 0.22, 0.06, 10);
@@ -489,7 +489,7 @@ export class InstancedPropsManager {
       lGeo.translate(0, 0.16, 0);
 
       const lMesh = new THREE.InstancedMesh(lGeo, this.loungerWoodMat, loungerCount);
-      lMesh.castShadow = true;
+      lMesh.castShadow = false;
 
       const dummy = new THREE.Object3D();
       for (let i = 0; i < loungerCount; i++) {
@@ -512,7 +512,7 @@ export class InstancedPropsManager {
       pGeo.translate(0, 2.4, 0);
 
       const pMesh = new THREE.InstancedMesh(pGeo, this.fabricMat, parasolCount);
-      pMesh.castShadow = true;
+      pMesh.castShadow = false;
 
       const dummy = new THREE.Object3D();
       for (let i = 0; i < parasolCount; i++) {
