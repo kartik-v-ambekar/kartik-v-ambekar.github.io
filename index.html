@@ -3,67 +3,220 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>GRAND THEFT AUTO VI | Vice City / Leonida Next-Gen Browser Engine</title>
+  <title>Kartik V Ambekar | Interactive 3D Portfolio & Open-World Engine</title>
   <link rel="stylesheet" href="./src/style.css">
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🌴</text></svg>">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>⚡</text></svg>">
 </head>
 <body>
   <!-- 3D WebGL Canvas Container -->
   <div id="canvas-container"></div>
 
-  <!-- In-Game GTA VI HUD Overlay -->
+  <!-- Sophisticated Digital Portfolio HUD -->
   <div id="hud-overlay">
-    <!-- Top Right: Cash, Wanted Stars, Weapon & Ammo -->
-    <div id="hud-top-right">
-      <div id="hud-cash">$25,000</div>
-      <div id="wanted-stars">
-        <span class="star">★</span>
-        <span class="star">★</span>
-        <span class="star">★</span>
-        <span class="star">★</span>
-        <span class="star">★</span>
+    <!-- TOP LEFT: Minimal Kartik V Ambekar Identity Mark -->
+    <div id="hud-top-left" class="hud-panel identity-mark">
+      <div class="identity-status-dot"></div>
+      <div class="identity-info">
+        <span class="identity-name">KARTIK V AMBEKAR</span>
+        <span class="identity-tag">DATA ENGINEER &bull; AI / ML</span>
       </div>
-      <div id="weapon-hud">
-        <div id="weapon-name">COMBAT PISTOL</div>
-        <div id="weapon-ammo">12 / 72</div>
-      </div>
+      <div id="perf-telemetry" class="perf-telemetry-badge">FPS: -- | CALLS: -- | TRIS: --</div>
+      <button id="btn-open-menu-hud" class="hud-menu-trigger" title="Open Navigation Menu [ESC]">
+        <span>MENU</span>
+        <span class="kbd-pill">ESC</span>
+      </button>
     </div>
 
-    <!-- Center Top Notifications -->
+    <!-- TOP RIGHT: Location & District Indicator -->
+    <div id="hud-top-right" class="hud-panel district-indicator">
+      <div class="district-badge-row">
+        <span class="district-label">DISTRICT</span>
+        <span class="time-badge" id="hud-time-badge">NIGHT &bull; 23:00</span>
+      </div>
+      <div class="district-name" id="district-name">OCEAN DRIVE PROMENADE</div>
+      <div class="district-coords" id="district-coords">LEONIDA &bull; 25.76°N, 80.19°W</div>
+    </div>
+
+    <!-- CENTER TOP: Notification / Exploration Banners -->
     <div id="notification-banner">
       <div id="banner-title">WELCOME TO LEONIDA</div>
-      <div id="banner-subtitle">Explore Vice City, drive supercars, or cause chaos!</div>
+      <div id="banner-subtitle">Explore interactive buildings or press [ESC] for Navigation Menu</div>
     </div>
 
-    <!-- In-Car Radio Station Notification -->
+    <!-- In-Car Radio Station Notification (Subtle Pill) -->
     <div id="radio-banner">
       <div id="radio-station-name">VICE WAVE 103</div>
       <div id="radio-genre">80s Synthwave / Outrun</div>
     </div>
 
-    <!-- Crosshair for Shooting/Aiming -->
-    <div id="crosshair"></div>
-
-    <!-- Bottom Left: Circular Minimap Radar & Health/Armor Gauges -->
-    <div id="minimap-container">
-      <canvas id="minimap-canvas"></canvas>
+    <!-- BOTTOM LEFT: Redesigned Interactive City Map -->
+    <div id="minimap-container" class="hud-panel minimap-panel">
+      <div class="minimap-header">
+        <span class="minimap-title">CITY RADAR</span>
+        <span class="minimap-discovery-badge" id="minimap-discovery-badge">0 / 6 EXPLORED</span>
+      </div>
+      <div class="minimap-canvas-box">
+        <canvas id="minimap-canvas"></canvas>
+      </div>
+      <div class="minimap-footer">
+        <span class="minimap-coords" id="minimap-coords">X: 127 &bull; Z: -36</span>
+        <span class="minimap-legend-text">DESTINATIONS</span>
+      </div>
     </div>
 
-    <!-- Bottom Right: Next-Gen Vehicle Speedometer & RPM Gauge -->
-    <div id="speedometer-hud">
-      <div class="speed-readout">
-        <span id="speed-digits">000</span>
-        <span class="speed-unit">MPH</span>
-      </div>
-      <div id="gear-indicator">GEAR 1</div>
-      <div class="rpm-bar-container">
-        <div id="rpm-fill"></div>
+    <!-- BOTTOM RIGHT: Contextual Interaction Hints -->
+    <div id="hud-bottom-right" class="hud-panel interaction-hint-panel">
+      <div class="hint-key-badge" id="hint-key-badge">E</div>
+      <div class="hint-text-box">
+        <span class="hint-action" id="hint-action">INTERACTION AVAILABLE</span>
+        <span class="hint-label" id="hint-label">EXPLORE PROFESSIONAL HEADQUARTERS</span>
       </div>
     </div>
   </div>
 
-  <!-- Click to Resume Pointer Lock Pill after Escape -->
-  <div id="pause-indicator">CLICK SCREEN TO RESUME VIEW</div>
+  <!-- ESC NAVIGATION MENU (Full-screen Luxury Digital Product Menu) -->
+  <div id="esc-navigation-menu" class="esc-menu-container hidden">
+    <div class="esc-menu-backdrop"></div>
+    <div class="esc-menu-dialog">
+      <!-- Menu Header -->
+      <div class="esc-menu-header">
+        <div class="menu-brand">
+          <div class="brand-avatar">KA</div>
+          <div>
+            <h2 class="brand-name">KARTIK V AMBEKAR</h2>
+            <p class="brand-desc">Data Engineer &bull; AI / ML Developer &bull; Creative Technologist</p>
+          </div>
+        </div>
+        <div class="menu-header-actions">
+          <button id="btn-toggle-quality" class="btn-quality-pill" title="Toggle Graphics Tier (Ultra / High / Medium / Low)">
+            <span class="quality-icon">⚡</span>
+            <span>TIER:</span>
+            <span id="quality-current-label" class="quality-val">ULTRA</span>
+          </button>
+          <span class="engine-status"><span class="pulse-dot"></span> LIVE 3D METROPOLIS</span>
+          <button id="btn-close-esc-menu" class="btn-close-esc" title="Resume City [ESC]">
+            <span>RETURN TO CITY</span>
+            <span class="kbd-pill">ESC</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Quick Navigation Grid -->
+      <div class="esc-menu-grid">
+        <div class="menu-nav-card" data-loc-id="skyline_viewpoint">
+          <div class="card-top">
+            <span class="card-icon" style="color: #ff7675;">🌅</span>
+            <span class="card-badge">PROFILE</span>
+          </div>
+          <h3 class="card-title">About</h3>
+          <p class="card-desc">Personal introduction, engineering philosophy, and executive career summary.</p>
+          <div class="card-actions">
+            <button class="btn-menu-action btn-view-loc" data-loc-id="skyline_viewpoint">VIEW ABOUT</button>
+            <button class="btn-menu-action btn-teleport-loc" data-loc-id="skyline_viewpoint">⚡ TRAVEL</button>
+          </div>
+        </div>
+
+        <div class="menu-nav-card" data-loc-id="headquarters">
+          <div class="card-top">
+            <span class="card-icon" style="color: #00f2fe;">🏢</span>
+            <span class="card-badge">CAREER</span>
+          </div>
+          <h3 class="card-title">Experience</h3>
+          <p class="card-desc">Professional experience as Data Engineer, Machine Learning, and Enterprise Systems.</p>
+          <div class="card-actions">
+            <button class="btn-menu-action btn-view-loc" data-loc-id="headquarters">VIEW EXPERIENCE</button>
+            <button class="btn-menu-action btn-teleport-loc" data-loc-id="headquarters">⚡ TRAVEL</button>
+          </div>
+        </div>
+
+        <div class="menu-nav-card" data-loc-id="ai_district">
+          <div class="card-top">
+            <span class="card-icon" style="color: #e056fd;">🚀</span>
+            <span class="card-badge">PROJECTS</span>
+          </div>
+          <h3 class="card-title">Projects</h3>
+          <p class="card-desc">DermaDetect (96% acc, IEEE published), ConvoGene, Sign Language AI, and 3D Engine.</p>
+          <div class="card-actions">
+            <button class="btn-menu-action btn-view-loc" data-loc-id="ai_district">VIEW PROJECTS</button>
+            <button class="btn-menu-action btn-teleport-loc" data-loc-id="ai_district">⚡ TRAVEL</button>
+          </div>
+        </div>
+
+        <div class="menu-nav-card" data-loc-id="tech_center">
+          <div class="card-top">
+            <span class="card-icon" style="color: #00e676;">⚡</span>
+            <span class="card-badge">TECH STACK</span>
+          </div>
+          <h3 class="card-title">Skills</h3>
+          <p class="card-desc">Data Engineering, AI/ML, Programming Languages, Backend & Observability.</p>
+          <div class="card-actions">
+            <button class="btn-menu-action btn-view-loc" data-loc-id="tech_center">VIEW SKILLS</button>
+            <button class="btn-menu-action btn-teleport-loc" data-loc-id="tech_center">⚡ TRAVEL</button>
+          </div>
+        </div>
+
+        <div class="menu-nav-card" data-loc-id="research_institute">
+          <div class="card-top">
+            <span class="card-icon" style="color: #f39c12;">🎓</span>
+            <span class="card-badge">ACADEMICS</span>
+          </div>
+          <h3 class="card-title">Research</h3>
+          <p class="card-desc">M.S. Ramaiah University (9.48 GPA), IEEE CSITSS 2024 published scientific research.</p>
+          <div class="card-actions">
+            <button class="btn-menu-action btn-view-loc" data-loc-id="research_institute">VIEW RESEARCH</button>
+            <button class="btn-menu-action btn-teleport-loc" data-loc-id="research_institute">⚡ TRAVEL</button>
+          </div>
+        </div>
+
+        <div class="menu-nav-card" data-loc-id="blogs_pavilion">
+          <div class="card-top">
+            <span class="card-icon" style="color: #f0932b;">📝</span>
+            <span class="card-badge">PUBLICATIONS</span>
+          </div>
+          <h3 class="card-title">Blogs & Writing</h3>
+          <p class="card-desc">Deep dives in CNN melanoma detection, data engineering pipelines, and modern AI.</p>
+          <div class="card-actions">
+            <button class="btn-menu-action btn-view-loc" data-loc-id="blogs_pavilion">VIEW BLOGS</button>
+            <button class="btn-menu-action btn-teleport-loc" data-loc-id="blogs_pavilion">⚡ TRAVEL</button>
+          </div>
+        </div>
+
+        <div class="menu-nav-card" data-loc-id="contact_center">
+          <div class="card-top">
+            <span class="card-icon" style="color: #00c6ff;">✉️</span>
+            <span class="card-badge">CONNECT</span>
+          </div>
+          <h3 class="card-title">Contact</h3>
+          <p class="card-desc">Direct email, LinkedIn, GitHub, and professional inquiries in Bengaluru, India.</p>
+          <div class="card-actions">
+            <button class="btn-menu-action btn-view-loc" data-loc-id="contact_center">VIEW CONTACT</button>
+            <button class="btn-menu-action btn-teleport-loc" data-loc-id="contact_center">⚡ TRAVEL</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Menu Footer with Resume & Direct Links -->
+      <div class="esc-menu-footer">
+        <div class="footer-links">
+          <a href="/assets/Kartik_V_Ambekar_CV.pdf" target="_blank" download class="btn-footer-link btn-footer-resume">
+            <span>📄 RESUME (PDF)</span>
+          </a>
+          <a href="https://github.com/Kartik-Ambekar" target="_blank" rel="noopener noreferrer" class="btn-footer-link">
+            <span>GITHUB ↗</span>
+          </a>
+          <a href="https://www.linkedin.com/in/kartik-v-ambekar/" target="_blank" rel="noopener noreferrer" class="btn-footer-link">
+            <span>LINKEDIN ↗</span>
+          </a>
+          <a href="mailto:kartik.v.ambekar@gmail.com" class="btn-footer-link">
+            <span>EMAIL ↗</span>
+          </a>
+        </div>
+        <button id="btn-return-city-bottom" class="btn-return-city-main">
+          <span>RETURN TO CITY</span>
+        </button>
+      </div>
+    </div>
+  </div>
 
   <!-- Touch Controls (Mobile / Tablet) -->
   <div id="touch-controls">
@@ -72,37 +225,56 @@
     </div>
     <div id="touch-look-zone"></div>
     <div id="touch-action-buttons">
-      <div id="btn-touch-enter" class="touch-btn">CAR</div>
-      <div id="btn-touch-shoot" class="touch-btn">FIRE</div>
-      <div id="btn-touch-aim" class="touch-btn">AIM</div>
+      <div id="btn-touch-enter" class="touch-btn">DRIVE</div>
       <div id="btn-touch-drift" class="touch-btn">DRIFT</div>
-      <div id="btn-touch-horn" class="touch-btn">HORN</div>
+      <div id="btn-touch-menu" class="touch-btn">MENU</div>
     </div>
   </div>
 
-  <!-- Start & Controls Screen -->
+  <!-- Start & Controls Landing Screen -->
   <div id="start-screen">
-    <div class="gta-logo">
-      <h1>GRAND THEFT AUTO VI</h1>
-      <div class="subtitle">LEONIDA • VICE CITY</div>
-    </div>
+    <div class="landing-card">
+      <div class="landing-header">
+        <div class="brand-monogram">KA</div>
+        <div class="landing-title-group">
+          <h1>KARTIK V AMBEKAR</h1>
+          <div class="subtitle">DATA ENGINEER &bull; AI / ML DEVELOPER &bull; 3D PORTFOLIO</div>
+        </div>
+      </div>
 
-    <div class="controls-card">
-      <div class="controls-grid">
-        <div class="ctrl-item"><span>Move / Steer:</span> <span class="ctrl-key">W A S D</span></div>
-        <div class="ctrl-item"><span>Look / Aim:</span> <span class="ctrl-key">Mouse</span></div>
-        <div class="ctrl-item"><span>Enter / Exit Vehicle:</span> <span class="ctrl-key">F / Enter</span></div>
-        <div class="ctrl-item"><span>Handbrake / Drift:</span> <span class="ctrl-key">Spacebar</span></div>
-        <div class="ctrl-item"><span>Shoot / Accelerate:</span> <span class="ctrl-key">Left Click / W</span></div>
-        <div class="ctrl-item"><span>Aim Down Sight:</span> <span class="ctrl-key">Right Click</span></div>
-        <div class="ctrl-item"><span>Switch Weapon:</span> <span class="ctrl-key">1 2 3 4 / Q E</span></div>
-        <div class="ctrl-item"><span>Radio Station:</span> <span class="ctrl-key">R</span></div>
-        <div class="ctrl-item"><span>Vehicle Horn / Siren:</span> <span class="ctrl-key">H / E</span></div>
-        <div class="ctrl-item"><span>Sprint / Speed:</span> <span class="ctrl-key">Shift</span></div>
+      <div class="landing-summary">
+        Explore a realistic 3D open-world coastal metropolis representing professional experience,
+        flagship AI/ML projects, academic research publications, and technical skill matrices.
+      </div>
+
+      <div class="controls-card">
+        <div class="controls-title">NAVIGATION & INTERACTION</div>
+        <div class="controls-grid">
+          <div class="ctrl-item"><span>Interact with Building:</span> <span class="ctrl-key">E</span></div>
+          <div class="ctrl-item"><span>Navigation Menu:</span> <span class="ctrl-key">ESC / P</span></div>
+          <div class="ctrl-item"><span>Move / Steer:</span> <span class="ctrl-key">W A S D</span></div>
+          <div class="ctrl-item"><span>Look / Rotate:</span> <span class="ctrl-key">Mouse</span></div>
+          <div class="ctrl-item"><span>Enter / Exit Vehicle:</span> <span class="ctrl-key">F / Enter</span></div>
+          <div class="ctrl-item"><span>Handbrake / Drift:</span> <span class="ctrl-key">Space</span></div>
+          <div class="ctrl-item"><span>Time of Day:</span> <span class="ctrl-key">T (Cycle)</span></div>
+          <div class="ctrl-item"><span>Sprint / Speed:</span> <span class="ctrl-key">Shift</span></div>
+        </div>
+      </div>
+
+      <div id="loading-progress-box" class="loading-progress-box">
+        <div class="loading-bar-track">
+          <div id="loading-bar-fill" class="loading-bar-fill" style="width: 100%;"></div>
+        </div>
+        <div class="loading-status-text" id="loading-status-text">ENGINE READY &bull; PROCEDURAL CITY COMPILED</div>
+      </div>
+
+      <div class="landing-actions">
+        <button id="btn-start" class="btn-play">ENTER 3D PORTFOLIO</button>
+        <a href="/assets/Kartik_V_Ambekar_CV.pdf" target="_blank" download class="btn-secondary-resume">
+          <span>📄 DOWNLOAD RESUME (PDF)</span>
+        </a>
       </div>
     </div>
-
-    <button id="btn-start" class="btn-play">ENTER VICE CITY</button>
   </div>
 
   <!-- Main Game Bootstrap Script -->

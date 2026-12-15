@@ -20,6 +20,11 @@ export class SoundSystem {
     // Siren synthesizers
     this.sirens = new Map();
 
+    // Ambient Environmental Synthesizers
+    this.ambientSurfGain = null;
+    this.ambientTrafficGain = null;
+    this.seagullTimer = 8;
+
     this.initialized = false;
   }
 
@@ -42,6 +47,7 @@ export class SoundSystem {
       this.engineGain.connect(this.masterGain);
 
       this.setupTireSkidSynth();
+      this.setupAmbientAudio();
       this.initialized = true;
 
       // Handle resume on user gesture
@@ -464,5 +470,137 @@ export class SoundSystem {
     gain.connect(this.sfxGain);
     osc.start(t);
     osc.stop(t + 0.15);
+  }
+
+  // ─── AMBIENT ENVIRONMENTAL SOUND SYNTHESIS ───────────────────────────────────
+  setupAmbientAudio() {
+    if (!this.ctx) return;
+    try {
+      // 1. Coastal Ocean Surf Synth (Filtered Pink Noise with Periodic Swell Modulation)
+      const surfBufSize = this.ctx.sampleRate * 3;
+      const surfBuf = this.ctx.createBuffer(1, surfBufSize, this.ctx.sampleRate);
+      const sData = surfBuf.getChannelData(0);
+      let b0 = 0, b1 = 0, b2 = 0;
+      for (let i = 0; i < surfBufSize; i++) {
+        const white = Math.random() * 2 - 1;
+        b0 = 0.99886 * b0 + white * 0.0555179;
+        b1 = 0.99332 * b1 + white * 0.0750759;
+        b2 = 0.96900 * b2 + white * 0.1538520;
+        sData[i] = (b0 + b1 + b2 + white * 0.5362) * 0.15;
+      }
+
+      const surfSource = this.ctx.createBufferSource();
+      surfSource.buffer = surfBuf;
+      surfSource.loop = true;
+
+      const surfFilter = this.ctx.createBiquadFilter();
+      surfFilter.type = 'lowpass';
+      surfFilter.frequency.setValueAtTime(320, this.ctx.currentTime);
+      surfFilter.Q.setValueAtTime(1.5, this.ctx.currentTime);
+
+      // Low frequency oscillator for wave swells (0.22 Hz = 4.5s period)
+      const swellOsc = this.ctx.createOscillator();
+      swellOsc.frequency.setValueAtTime(0.22, this.ctx.currentTime);
+      const swellGain = this.ctx.createGain();
+      swellGain.gain.setValueAtTime(120, this.ctx.currentTime);
+      swellOsc.connect(swellGain);
+      swellGain.connect(surfFilter.frequency);
+      swellOsc.start();
+
+      this.ambientSurfGain = this.ctx.createGain();
+      this.ambientSurfGain.gain.setValueAtTime(0.08, this.ctx.currentTime);
+
+      surfSource.connect(surfFilter);
+      surfFilter.connect(this.ambientSurfGain);
+      this.ambientSurfGain.connect(this.masterGain);
+      surfSource.start();
+
+      // 2. City Traffic Rumble Synth (Deep filtered street roar)
+      const rumbleBuf = this.ctx.createBuffer(1, surfBufSize, this.ctx.sampleRate);
+      const rData = rumbleBuf.getChannelData(0);
+      for (let i = 0; i < surfBufSize; i++) {
+        rData[i] = (Math.random() * 2 - 1) * 0.1;
+      }
+      const rumbleSource = this.ctx.createBufferSource();
+      rumbleSource.buffer = rumbleBuf;
+      rumbleSource.loop = true;
+
+      const rumbleFilter = this.ctx.createBiquadFilter();
+      rumbleFilter.type = 'lowpass';
+      rumbleFilter.frequency.setValueAtTime(110, this.ctx.currentTime);
+
+      this.ambientTrafficGain = this.ctx.createGain();
+      this.ambientTrafficGain.gain.setValueAtTime(0.06, this.ctx.currentTime);
+
+      rumbleSource.connect(rumbleFilter);
+      rumbleFilter.connect(this.ambientTrafficGain);
+      this.ambientTrafficGain.connect(this.masterGain);
+      rumbleSource.start();
+
+    } catch (e) {
+      console.warn('Failed to setup ambient synthesizers:', e);
+    }
+  }
+
+  playSeagullCall() {
+    if (!this.ctx || this.isMuted) return;
+    try {
+      const t = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+
+      // FM vibrato modulation for realistic bird cry
+      const lfo = this.ctx.createOscillator();
+      const lfoGain = this.ctx.createGain();
+      lfo.frequency.setValueAtTime(8.0, t);
+      lfoGain.gain.setValueAtTime(65, t);
+      lfo.connect(lfoGain);
+      lfoGain.connect(osc.frequency);
+      lfo.start(t);
+      lfo.stop(t + 0.55);
+
+      osc.type = 'sine';
+      // Pitch drop curve (2300 Hz -> 1750 Hz)
+      osc.frequency.setValueAtTime(2350, t);
+      osc.frequency.exponentialRampToValueAtTime(1750, t + 0.45);
+
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.linearRampToValueAtTime(0.08, t + 0.08);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.52);
+
+      osc.connect(gain);
+      gain.connect(this.masterGain);
+
+      osc.start(t);
+      osc.stop(t + 0.55);
+    } catch (_) {}
+  }
+
+  updateAmbient(dt, playerPosition) {
+    if (!this.ctx || this.isMuted) return;
+    const px = playerPosition ? playerPosition.x : 0;
+
+    // Spatialized surf volume: swells louder near beach (x > 110), fades inland
+    if (this.ambientSurfGain) {
+      const beachProx = clamp((px - 50) / 100, 0, 1);
+      const targetSurf = 0.03 + beachProx * 0.18;
+      this.ambientSurfGain.gain.setTargetAtTime(targetSurf, this.ctx.currentTime, 0.2);
+    }
+
+    // Spatialized traffic volume: louder inland / downtown (x < 60), fades near beach
+    if (this.ambientTrafficGain) {
+      const cityProx = clamp((120 - px) / 140, 0, 1);
+      const targetTraffic = 0.03 + cityProx * 0.14;
+      this.ambientTrafficGain.gain.setTargetAtTime(targetTraffic, this.ctx.currentTime, 0.2);
+    }
+
+    // Periodic seagull cries near coastal region
+    this.seagullTimer -= dt;
+    if (this.seagullTimer <= 0) {
+      this.seagullTimer = 14 + Math.random() * 18;
+      if (px > 70) {
+        this.playSeagullCall();
+      }
+    }
   }
 }

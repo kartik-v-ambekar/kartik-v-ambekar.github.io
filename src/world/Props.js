@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 /**
  * Procedural GTA VI Street Props:
@@ -373,6 +374,24 @@ export class Props {
         roughness: 0.55,
         metalness: 0.05
       });
+      // Subtle GPU vertex wind animation for living coastal trees
+      Props._frondMatGreen.onBeforeCompile = (shader) => {
+        shader.uniforms.uWindTime = { value: 0 };
+        Props._frondShader = shader;
+        shader.vertexShader = `
+          uniform float uWindTime;
+        ` + shader.vertexShader;
+        shader.vertexShader = shader.vertexShader.replace(
+          '#include <begin_vertex>',
+          `
+          #include <begin_vertex>
+          float sway = sin(uWindTime * 2.0 + position.y * 0.5) * 0.12 * clamp(position.y / 5.0, 0.0, 1.0);
+          transformed.x += sway;
+          transformed.z += cos(uWindTime * 1.6 + position.y * 0.4) * 0.08 * clamp(position.y / 5.0, 0.0, 1.0);
+          `
+        );
+      };
+
       Props._frondMatDry = new THREE.MeshStandardMaterial({
         map: textures.dryTex,
         alphaTest: 0.2,
@@ -504,14 +523,14 @@ export class Props {
       });
     }
 
+    const barkGeos = [];
+    const foliageGeos = [];
+    const mossGeos = [];
+
     // ── 1. Thick Sculpted Trunk with Fluted Buttress Roots ──
-    const mainTrunk = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.75, 1.25, 5.5, 12),
-      Props._banyanBarkMat
-    );
-    mainTrunk.position.y = 2.75;
-    mainTrunk.castShadow = true;
-    group.add(mainTrunk);
+    const mainTrunk = new THREE.CylinderGeometry(0.75, 1.25, 5.5, 12);
+    mainTrunk.translate(0, 2.75, 0);
+    barkGeos.push(mainTrunk);
 
     // 6 Sprawling buttress roots anchoring into the pavement
     for (let i = 0; i < 6; i++) {
@@ -521,17 +540,14 @@ export class Props {
         new THREE.Vector3(Math.cos(angle) * 1.4, 1.2, Math.sin(angle) * 1.4),
         new THREE.Vector3(Math.cos(angle) * 2.4, 0.05, Math.sin(angle) * 2.4)
       ]);
-      const rootGeo = new THREE.TubeGeometry(rootCurve, 8, 0.22, 6, false);
-      const root = new THREE.Mesh(rootGeo, Props._banyanBarkMat);
-      root.castShadow = true;
-      group.add(root);
+      barkGeos.push(new THREE.TubeGeometry(rootCurve, 8, 0.22, 6, false));
     }
 
     // ── 2. Massive Sculptural Boughs ──
     const boughAngles = [0.2, 1.8, 3.4, 4.9];
     const foliageClusterPoints = [];
 
-    boughAngles.forEach((angle, bi) => {
+    boughAngles.forEach((angle) => {
       const reach = 4.5 + Math.random() * 1.5;
       const lift = 3.5 + Math.random() * 1.0;
 
@@ -540,10 +556,7 @@ export class Props {
         new THREE.Vector3(Math.cos(angle) * reach * 0.45, 6.2, Math.sin(angle) * reach * 0.45),
         new THREE.Vector3(Math.cos(angle) * reach, 5.5 + lift * 0.4, Math.sin(angle) * reach)
       ]);
-      const boughGeo = new THREE.TubeGeometry(boughCurve, 12, 0.38, 8, false);
-      const bough = new THREE.Mesh(boughGeo, Props._banyanBarkMat);
-      bough.castShadow = true;
-      group.add(bough);
+      barkGeos.push(new THREE.TubeGeometry(boughCurve, 12, 0.38, 8, false));
 
       const boughEnd = new THREE.Vector3(Math.cos(angle) * reach, 5.5 + lift * 0.4, Math.sin(angle) * reach);
       foliageClusterPoints.push(boughEnd);
@@ -560,67 +573,66 @@ export class Props {
           boughCurve.getPoint(0.65),
           subPt
         ]);
-        const subGeo = new THREE.TubeGeometry(subCurve, 6, 0.18, 6, false);
-        const subMesh = new THREE.Mesh(subGeo, Props._banyanBarkMat);
-        subMesh.castShadow = true;
-        group.add(subMesh);
+        barkGeos.push(new THREE.TubeGeometry(subCurve, 6, 0.18, 6, false));
         foliageClusterPoints.push(subPt);
 
         // Hanging Spanish moss tendril
         if (Math.random() > 0.3) {
           const mossGeo = new THREE.PlaneGeometry(0.4, 2.2 + Math.random() * 1.2);
-          const moss = new THREE.Mesh(mossGeo, Props._mossMat);
-          moss.position.copy(boughCurve.getPoint(0.65)).add(new THREE.Vector3(0, -1.2, 0));
-          group.add(moss);
+          const mp = boughCurve.getPoint(0.65);
+          mossGeo.translate(mp.x, mp.y - 1.2, mp.z);
+          mossGeos.push(mossGeo);
         }
       }
 
-      // ── 3. Aerial Prop Roots (The hallmark of Banyan trees) ──
-      // Drop vertical roots from the bough down to the ground
+      // ── 3. Aerial Prop Roots ──
       const propOrigin = boughCurve.getPoint(0.55);
       const propCurve = new THREE.CatmullRomCurve3([
         propOrigin,
         new THREE.Vector3(propOrigin.x + (Math.random() - 0.5) * 0.25, propOrigin.y * 0.5, propOrigin.z + (Math.random() - 0.5) * 0.25),
         new THREE.Vector3(propOrigin.x, 0, propOrigin.z)
       ]);
-      const propRootGeo = new THREE.TubeGeometry(propCurve, 8, 0.08, 6, false);
-      const propRoot = new THREE.Mesh(propRootGeo, Props._banyanBarkMat);
-      propRoot.castShadow = true;
-      group.add(propRoot);
+      barkGeos.push(new THREE.TubeGeometry(propCurve, 8, 0.08, 6, false));
     });
 
-    // Central crown top point
     foliageClusterPoints.push(new THREE.Vector3(0, 9.2, 0));
     foliageClusterPoints.push(new THREE.Vector3(1.2, 8.8, -1.0));
     foliageClusterPoints.push(new THREE.Vector3(-1.2, 8.8, 1.0));
 
-    // ── 4. Realistic Foliage Clusters with Intersecting Leaf Planes ──
-    // Replaces solid spheres with multi-angle crossed alpha-masked leaf clusters!
+    // ── 4. Batched Foliage Clusters ──
     foliageClusterPoints.forEach(pt => {
-      const clusterGroup = new THREE.Group();
       const clusterRadius = 3.2 + Math.random() * 1.2;
-
-      // 3 Crossed vertical foliage planes + 1 horizontal umbrella plane
-      const planeGeo = new THREE.PlaneGeometry(clusterRadius * 1.8, clusterRadius * 1.4);
       const angles = [0, Math.PI / 3, (Math.PI * 2) / 3];
 
       angles.forEach(ang => {
-        const leafPlane = new THREE.Mesh(planeGeo, Props._banyanFoliageMat);
-        leafPlane.rotation.y = ang;
-        leafPlane.castShadow = true;
-        leafPlane.receiveShadow = true;
-        clusterGroup.add(leafPlane);
+        const leafPlane = new THREE.PlaneGeometry(clusterRadius * 1.8, clusterRadius * 1.4);
+        leafPlane.rotateY(ang);
+        leafPlane.translate(pt.x, pt.y, pt.z);
+        foliageGeos.push(leafPlane);
       });
 
-      // Horizontal canopy plane
-      const horizPlane = new THREE.Mesh(new THREE.PlaneGeometry(clusterRadius * 1.8, clusterRadius * 1.8), Props._banyanFoliageMat);
-      horizPlane.rotation.x = Math.PI / 2;
-      horizPlane.position.y = clusterRadius * 0.35;
-      clusterGroup.add(horizPlane);
-
-      clusterGroup.position.copy(pt);
-      group.add(clusterGroup);
+      const horizPlane = new THREE.PlaneGeometry(clusterRadius * 1.8, clusterRadius * 1.8);
+      horizPlane.rotateX(Math.PI / 2);
+      horizPlane.translate(pt.x, pt.y + clusterRadius * 0.35, pt.z);
+      foliageGeos.push(horizPlane);
     });
+
+    const barkMesh = new THREE.Mesh(mergeGeometries(barkGeos, false), Props._banyanBarkMat);
+    barkMesh.castShadow = true;
+    barkGeos.forEach(g => g.dispose());
+    group.add(barkMesh);
+
+    const foliageMesh = new THREE.Mesh(mergeGeometries(foliageGeos, false), Props._banyanFoliageMat);
+    foliageMesh.castShadow = false;
+    foliageMesh.receiveShadow = true;
+    foliageGeos.forEach(g => g.dispose());
+    group.add(foliageMesh);
+
+    if (mossGeos.length > 0) {
+      const mossMesh = new THREE.Mesh(mergeGeometries(mossGeos, false), Props._mossMat);
+      mossGeos.forEach(g => g.dispose());
+      group.add(mossMesh);
+    }
 
     const scale = 0.85 + Math.random() * 0.35;
     group.scale.set(scale, scale, scale);
@@ -735,10 +747,14 @@ export class Props {
   }
 
   // ─── TRAFFIC LIGHT ─────────────────────────────────────────────────────────────
-  static createTrafficLight() {
+  static createTrafficLight(sharedMats = null) {
     const group = new THREE.Group();
-    const darkMat = new THREE.MeshStandardMaterial({ color: 0x151515, metalness: 0.65, roughness: 0.35 });
-    const silverMat = new THREE.MeshStandardMaterial({ color: 0x888888, metalness: 0.8, roughness: 0.3 });
+    if (!Props._tlDarkMat) {
+      Props._tlDarkMat = new THREE.MeshStandardMaterial({ color: 0x151515, metalness: 0.65, roughness: 0.35 });
+      Props._tlSilverMat = new THREE.MeshStandardMaterial({ color: 0x888888, metalness: 0.8, roughness: 0.3 });
+    }
+    const darkMat = sharedMats?.darkMat || Props._tlDarkMat;
+    const silverMat = sharedMats?.silverMat || Props._tlSilverMat;
 
     const base = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.26, 0.5, 10), silverMat);
     base.position.y = 0.25;
@@ -760,10 +776,10 @@ export class Props {
       group.add(visor);
     });
 
-    const bulbGeo = new THREE.SphereGeometry(0.14, 12, 10);
-    const redMat = new THREE.MeshBasicMaterial({ color: 0xff1111 });
-    const yelMat = new THREE.MeshBasicMaterial({ color: 0x442200 });
-    const grnMat = new THREE.MeshBasicMaterial({ color: 0x003311 });
+    const bulbGeo = new THREE.SphereGeometry(0.14, 10, 8);
+    const redMat = sharedMats?.redMat || new THREE.MeshBasicMaterial({ color: 0xff1111 });
+    const yelMat = sharedMats?.yelMat || new THREE.MeshBasicMaterial({ color: 0x442200 });
+    const grnMat = sharedMats?.grnMat || new THREE.MeshBasicMaterial({ color: 0x003311 });
 
     const red = new THREE.Mesh(bulbGeo, redMat);
     red.position.set(0, 6.55, 0.27);
@@ -779,9 +795,14 @@ export class Props {
   // ─── FIRE HYDRANT ──────────────────────────────────────────────────────────────
   static createFireHydrant() {
     const group = new THREE.Group();
-    const redMat = new THREE.MeshStandardMaterial({ color: 0xcc2020, roughness: 0.45, metalness: 0.35 });
-    const silverMat = new THREE.MeshStandardMaterial({ color: 0xd0d0d0, metalness: 0.85, roughness: 0.2 });
-    const capMat = new THREE.MeshStandardMaterial({ color: 0xffcc00, metalness: 0.6, roughness: 0.3 });
+    if (!Props._hydrantRedMat) {
+      Props._hydrantRedMat = new THREE.MeshStandardMaterial({ color: 0xcc2020, roughness: 0.45, metalness: 0.35 });
+      Props._hydrantSilverMat = new THREE.MeshStandardMaterial({ color: 0xd0d0d0, metalness: 0.85, roughness: 0.2 });
+      Props._hydrantCapMat = new THREE.MeshStandardMaterial({ color: 0xffcc00, metalness: 0.6, roughness: 0.3 });
+    }
+    const redMat = Props._hydrantRedMat;
+    const silverMat = Props._hydrantSilverMat;
+    const capMat = Props._hydrantCapMat;
 
     const foot = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.28, 0.12, 12), silverMat);
     foot.position.y = 0.06;

@@ -33,10 +33,10 @@ export class Player {
     this.invulnerableTimer = 0;
 
     // Transform
-    this.position = new THREE.Vector3(125, 0.5, -40); // Spawn on Ocean Drive sidewalk
+    this.position = new THREE.Vector3(127, 0.5, -36); // Spawn on Ocean Drive sidewalk next to parked supercar
     this.velocity = new THREE.Vector3();
-    this.yaw = 0; // Horizontal look angle
-    this.pitch = 0; // Vertical look angle
+    this.yaw = 2.4; // Facing northwest toward personal supercar, street, and downtown skyline
+    this.pitch = -0.05; // Slight downward cinematic angle
     this.radius = 0.45;
     this.height = 1.85;
 
@@ -52,14 +52,32 @@ export class Player {
 
     // Limb animation phase
     this.walkAnimPhase = 0;
+
+    // Pre-allocated scratch vectors (zero per-frame GC allocations)
+    this._forward = new THREE.Vector3();
+    this._right = new THREE.Vector3();
+    this._moveDir = new THREE.Vector3();
+    this._shootOrig = new THREE.Vector3();
+    this._shootDir = new THREE.Vector3();
+    this._sphereCenter = new THREE.Vector3();
+    this._camDir = new THREE.Vector3();
+    this._shoulderPos = new THREE.Vector3();
+    this._desiredCamPos = new THREE.Vector3();
+    this._targetCamPos = new THREE.Vector3();
+    this._lookTarget = new THREE.Vector3();
+    this._chaseDir = new THREE.Vector3();
+    this._velDir = new THREE.Vector3();
+    this._fwdFlat = new THREE.Vector3();
+    this._tmpVec = new THREE.Vector3();
   }
 
   buildCharacterModel() {
-    const skinMat = new THREE.MeshStandardMaterial({ color: 0xdeb887, roughness: 0.7 });
-    const topMat = new THREE.MeshStandardMaterial({ color: 0xec407a, roughness: 0.6 }); // Miami Pink Tank Top
-    const pantsMat = new THREE.MeshStandardMaterial({ color: 0x283593, roughness: 0.8 }); // Denim Jeans
-    const shoeMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.4 }); // White sneakers
-    const hairMat = new THREE.MeshStandardMaterial({ color: 0x211c1d, roughness: 0.9 });
+    const skinMat = new THREE.MeshStandardMaterial({ color: 0xd4a373, roughness: 0.65 });
+    const shirtMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.6 }); // Modern coastal resort shirt
+    const pantsMat = new THREE.MeshStandardMaterial({ color: 0x283548, roughness: 0.75 }); // Tailored dark slate chinos
+    const shoeMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.35 }); // Clean white leather trainers
+    const hairMat = new THREE.MeshStandardMaterial({ color: 0x1a1a1a, roughness: 0.9 });
+    const goldMat = new THREE.MeshStandardMaterial({ color: 0xffd700, metalness: 0.95, roughness: 0.1 });
 
     // Hips / Pelvis
     const hips = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.22, 0.24), pantsMat);
@@ -67,24 +85,38 @@ export class Player {
     this.mesh.add(hips);
     this.hips = hips;
 
-    // Torso / Chest
-    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.45, 0.26), topMat);
+    // Torso / Chest with resort shirt & collar
+    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.46, 0.26), shirtMat);
     torso.position.y = 0.32;
     torso.castShadow = true;
     hips.add(torso);
     this.torso = torso;
 
+    // White undershirt V-neck insert
+    const vneck = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.22, 0.02), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.7 }));
+    vneck.position.set(0, 0.14, 0.132);
+    torso.add(vneck);
+
+    // Subtle gold chain necklace
+    const chain = new THREE.Mesh(new THREE.TorusGeometry(0.08, 0.012, 6, 12), goldMat);
+    chain.position.set(0, 0.16, 0.135);
+    chain.rotation.x = Math.PI / 3;
+    torso.add(chain);
+
     // Head & Hair
     const head = new THREE.Mesh(new THREE.SphereGeometry(0.14, 12, 12), skinMat);
-    head.position.y = 0.34;
+    head.position.y = 0.35;
     torso.add(head);
 
-    const hair = new THREE.Mesh(new THREE.SphereGeometry(0.15, 10, 10), hairMat);
-    hair.position.set(0, 0.04, -0.03);
+    const hair = new THREE.Mesh(new THREE.SphereGeometry(0.148, 10, 10, 0, Math.PI * 2, 0, Math.PI / 1.7), hairMat);
+    hair.position.set(0, 0.05, -0.02);
     head.add(hair);
 
-    // Sunglasses
-    const glasses = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.05, 0.08), new THREE.MeshBasicMaterial({ color: 0x111111 }));
+    // Sleek Aviator Sunglasses
+    const glasses = new THREE.Mesh(
+      new THREE.BoxGeometry(0.19, 0.05, 0.08),
+      new THREE.MeshStandardMaterial({ color: 0x050505, metalness: 0.95, roughness: 0.05, envMapIntensity: 2.0 })
+    );
     glasses.position.set(0, 0.01, 0.12);
     head.add(glasses);
 
@@ -252,10 +284,10 @@ export class Player {
     const moveSpeed = this.isSprinting ? 9.2 : (this.isAiming ? 3.0 : 4.8);
 
     // 3. Movement Direction relative to camera yaw
-    const forward = new THREE.Vector3(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
-    const right = new THREE.Vector3(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
+    const forward = this._forward.set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
+    const right = this._right.set(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
 
-    const moveDir = new THREE.Vector3();
+    const moveDir = this._moveDir.set(0, 0, 0);
     if (input.moveZ !== 0) moveDir.addScaledVector(forward, -input.moveZ);
     if (input.moveX !== 0) moveDir.addScaledVector(right, input.moveX);
 
@@ -290,7 +322,7 @@ export class Player {
     }
 
     // 4. Gravity & Jumping
-    const groundY = this.physics.getHeightAt(this.position.x, this.position.z);
+    const groundY = this.physics.getHeightAt(this.position.x, this.position.z, this.position.y);
     if (this.position.y <= groundY + 0.01) {
       this.position.y = groundY;
       this.velocity.y = 0;
@@ -309,10 +341,13 @@ export class Player {
     this.position.addScaledVector(this.velocity, dt);
     this.mesh.position.copy(this.position);
 
-    // Collision check against world obstacles
-    const hit = this.physics.checkSphereCollision(this.position.clone().add(new THREE.Vector3(0, 0.9, 0)), this.radius);
+    // Collision check against world obstacles (horizontal resolution only)
+    this._sphereCenter.copy(this.position);
+    this._sphereCenter.y += 0.9;
+    const hit = this.physics.checkSphereCollision(this._sphereCenter, this.radius);
     if (hit.collided) {
-      this.position.addScaledVector(hit.normal, hit.penetration);
+      this.position.x += hit.normal.x * hit.penetration;
+      this.position.z += hit.normal.z * hit.penetration;
       this.mesh.position.copy(this.position);
     }
 
@@ -336,21 +371,18 @@ export class Player {
     }
 
     if (wantsToShoot) {
-      const forward = new THREE.Vector3(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
-      const right = new THREE.Vector3(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
-      const shootOrigin = this.position.clone()
-        .add(new THREE.Vector3(0, 1.45, 0))
-        .addScaledVector(right, 0.28)
-        .addScaledVector(forward, 0.35);
+      this._shootOrig.copy(this.position);
+      this._shootOrig.y += 1.45;
+      this._shootOrig.addScaledVector(right, 0.28).addScaledVector(forward, 0.35);
 
-      const shootDir = new THREE.Vector3(
-        -Math.sin(this.yaw) * Math.cos(this.pitch),
+      const cosP = Math.cos(this.pitch);
+      this._shootDir.set(
+        -Math.sin(this.yaw) * cosP,
         Math.sin(this.pitch),
-        -Math.cos(this.yaw) * Math.cos(this.pitch)
+        -Math.cos(this.yaw) * cosP
       ).normalize();
 
-      const targets = [...nearbyVehicles];
-      const fired = this.weapons.fire(shootOrigin, shootDir, this.physics, targets);
+      const fired = this.weapons.fire(this._shootOrig, this._shootDir, this.physics, nearbyVehicles);
       if (fired && this.wantedStars === 0) {
         this.wantedStars = 1; // Shooting triggers police interest
       }
@@ -400,7 +432,17 @@ export class Player {
     const v = this.currentVehicle;
     // Bail out position to the left of the car
     const exitPos = v.physics.position.clone().add(v.physics.right.clone().multiplyScalar(-2.2));
-    exitPos.y = this.physics.getHeightAt(exitPos.x, exitPos.z);
+    if (this.camera && Math.abs(this.camera.fov - 60) > 0.05) {
+      this.camera.fov = 60;
+      this.camera.updateProjectionMatrix();
+    }
+    if (this.physics.checkSphereCollision(exitPos, 0.45).collided) {
+      const altPos = v.physics.position.clone().add(v.physics.right.clone().multiplyScalar(2.2));
+      if (!this.physics.checkSphereCollision(altPos, 0.45).collided) {
+        exitPos.copy(altPos);
+      }
+    }
+    exitPos.y = this.physics.getHeightAt(exitPos.x, exitPos.z, v.physics.position.y);
     this.position.copy(exitPos);
     this.mesh.position.copy(this.position);
     this.mesh.visible = true;
@@ -480,6 +522,21 @@ export class Player {
     // Police Siren toggle
     if (input.sirenToggle && v.isPolice) {
       v.toggleSiren();
+      input.sirenToggle = false;
+    }
+
+    // Turn Signals & Hazard Lights ([Z] Left, [C] Right, [X] Hazards)
+    if (input.indicatorLeft) {
+      v.cycleLeftIndicator();
+      input.indicatorLeft = false;
+    }
+    if (input.indicatorRight) {
+      v.cycleRightIndicator();
+      input.indicatorRight = false;
+    }
+    if (input.hazardToggle) {
+      v.toggleHazards();
+      input.hazardToggle = false;
     }
 
     // Exit vehicle
@@ -502,29 +559,50 @@ export class Player {
     if (inCar && this.currentVehicle) {
       const v = this.currentVehicle;
       const speed = v.physics.speed;
+      const speedRatio = clamp(speed / 50, 0, 1);
 
-      // Dynamic chase camera behind vehicle with exponential smoothing (zero jitter)
-      const dist = lerp(6.5, 9.5, speed / 55);
-      const height = lerp(2.4, 3.6, speed / 55);
+      // Speed-responsive cinema chase FOV (58 -> 67 deg)
+      const targetFov = lerp(58, 67, speedRatio);
+      if (Math.abs(this.camera.fov - targetFov) > 0.05) {
+        this.camera.fov = lerp(this.camera.fov, targetFov, clamp(dt * 4.5, 0, 1));
+        this.camera.updateProjectionMatrix();
+      }
 
-      const targetCamPos = v.physics.position.clone()
-        .sub(v.physics.forward.clone().multiplyScalar(dist))
-        .add(new THREE.Vector3(0, height, 0));
+      // Low-slung luxury sedan chase framing with subtle velocity lag through bends
+      const dist = lerp(5.35, 7.5, speedRatio);
+      const height = lerp(1.78, 2.38, speedRatio);
+
+      const forwardDir = this._fwdFlat.copy(v.physics.forward);
+      forwardDir.y = 0;
+      if (forwardDir.lengthSq() > 0.001) forwardDir.normalize();
+      else forwardDir.set(0, 0, 1);
+
+      const forwardVel = v.physics.linearVelocity.dot(v.physics.forward);
+      const chaseDir = this._chaseDir.copy(forwardDir);
+      if (speed > 4.0 && forwardVel > 1.5) {
+        const velDir = this._velDir.set(v.physics.linearVelocity.x, 0, v.physics.linearVelocity.z).normalize();
+        chaseDir.lerp(velDir, 0.24).normalize();
+      }
+
+      const targetCamPos = this._targetCamPos.copy(v.physics.position)
+        .addScaledVector(chaseDir, -dist);
+      targetCamPos.y += height;
 
       // Ground clamp in car: never drop beneath road plane!
-      const roadElevation = this.physics.getHeightAt(targetCamPos.x, targetCamPos.z);
+      const roadElevation = this.physics.getHeightAt(targetCamPos.x, targetCamPos.z, v.physics.position.y);
       targetCamPos.y = Math.max(roadElevation + 0.85, targetCamPos.y);
 
       // Exponential damping avoids stutter/jitter across variable delta time
       const camLerp = 1 - Math.exp(-9 * dt);
       this.camera.position.lerp(targetCamPos, camLerp);
-      const actualCamGround = this.physics.getHeightAt(this.camera.position.x, this.camera.position.z);
+      const actualCamGround = this.physics.getHeightAt(this.camera.position.x, this.camera.position.z, v.physics.position.y);
       if (this.camera.position.y < actualCamGround + 0.85) {
         this.camera.position.y = actualCamGround + 0.85;
       }
 
       // Smooth look target
-      const lookTarget = v.physics.position.clone().add(v.physics.forward.clone().multiplyScalar(3.5)).add(new THREE.Vector3(0, 1.2, 0));
+      const lookTarget = this._lookTarget.copy(v.physics.position).addScaledVector(v.physics.forward, 4.2);
+      lookTarget.y += 1.08;
       if (!this.camLookAtSmoothed) {
         this.camLookAtSmoothed = lookTarget.clone();
       } else {
@@ -536,33 +614,37 @@ export class Player {
       const camTargetDist = this.isAiming ? 2.0 : this.cameraDistance;
 
       // Calculate shoulder position correctly relative to player's facing yaw
-      const right = new THREE.Vector3(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
+      const right = this._right.set(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
       const shoulderXOffset = this.isAiming ? 0.45 : 0.6;
-      const shoulderPos = this.position.clone().add(new THREE.Vector3(0, 1.45, 0)).addScaledVector(right, shoulderXOffset);
+      const shoulderPos = this._shoulderPos.copy(this.position);
+      shoulderPos.y += 1.45;
+      shoulderPos.addScaledVector(right, shoulderXOffset);
 
-      const camDir = new THREE.Vector3(
-        Math.sin(this.yaw) * Math.cos(this.pitch),
-        Math.sin(this.pitch),
-        Math.cos(this.yaw) * Math.cos(this.pitch)
+      // Negative sin(pitch) keeps camera opposite shootDir (+pitch looks up, -pitch looks down)
+      const cosP = Math.cos(this.pitch);
+      const camDir = this._camDir.set(
+        Math.sin(this.yaw) * cosP,
+        -Math.sin(this.pitch),
+        Math.cos(this.yaw) * cosP
       ).normalize();
 
-      const desiredCamPos = shoulderPos.clone().addScaledVector(camDir, camTargetDist);
+      const desiredCamPos = this._desiredCamPos.copy(shoulderPos).addScaledVector(camDir, camTargetDist);
 
       // Ground clamp on foot: never sink beneath ground or road!
-      const groundAtCam = this.physics.getHeightAt(desiredCamPos.x, desiredCamPos.z);
+      const groundAtCam = this.physics.getHeightAt(desiredCamPos.x, desiredCamPos.z, this.position.y);
       desiredCamPos.y = Math.max(groundAtCam + 0.65, desiredCamPos.y);
 
       // Prevent camera from clipping through buildings
       const hit = this.physics.raycast(shoulderPos, camDir, camTargetDist);
       if (hit && hit.distance > 0.8) {
-        desiredCamPos.copy(hit.point).sub(camDir.clone().multiplyScalar(0.35));
+        desiredCamPos.copy(hit.point).addScaledVector(camDir, -0.35);
         desiredCamPos.y = Math.max(groundAtCam + 0.65, desiredCamPos.y);
       }
 
       // Smooth position and look target
       const camLerp = 1 - Math.exp(-12 * dt);
       this.camera.position.lerp(desiredCamPos, camLerp);
-      const actualGroundOnFoot = this.physics.getHeightAt(this.camera.position.x, this.camera.position.z);
+      const actualGroundOnFoot = this.physics.getHeightAt(this.camera.position.x, this.camera.position.z, this.position.y);
       if (this.camera.position.y < actualGroundOnFoot + 0.65) {
         this.camera.position.y = actualGroundOnFoot + 0.65;
       }

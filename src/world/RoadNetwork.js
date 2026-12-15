@@ -1,8 +1,11 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { TextureGenerator } from './TextureGenerator.js';
 
 /**
- * GTA VI Road & Traffic Navigation Network
- * Manages city avenues, highway overpasses, beach boulevards, and AI waypoints
+ * Road & Traffic Navigation Network
+ * Manages asphalt roadbeds, intersection aprons, and AI navigation waypoints.
+ * Batches all road segments and intersection aprons into 2 static draw calls sharing 1 texture set.
  */
 export class RoadNetwork {
   constructor(scene) {
@@ -12,63 +15,22 @@ export class RoadNetwork {
     this.waypoints = [];
     this.pedestrianPaths = [];
 
-    // Canvas textures for high-detail asphalt markings
-    this.roadTexture = this.generateAsphaltTexture();
+    // Shared high-detail weathered asphalt PBR maps (no per-segment texture cloning!)
+    const maps = TextureGenerator.createAsphaltMaps();
+    this.roadTexture = maps.albedoMap;
+    this.roadNormal = maps.normalMap;
+    this.roadRoughness = maps.roughnessMap;
+
+    this._roadGeos = [];
+    this._interGeos = [];
   }
 
-  generateAsphaltTexture() {
-    const canvas = document.createElement('canvas');
-    canvas.width = 512;
-    canvas.height = 512;
-    const ctx = canvas.getContext('2d');
-
-    // Dark asphalt base with noise
-    ctx.fillStyle = '#232529';
-    ctx.fillRect(0, 0, 512, 512);
-
-    for (let i = 0; i < 20000; i++) {
-      const x = Math.random() * 512;
-      const y = Math.random() * 512;
-      const gray = Math.floor(25 + Math.random() * 20);
-      ctx.fillStyle = `rgb(${gray},${gray},${gray})`;
-      ctx.fillRect(x, y, 1, 1);
+  _scalePlaneUVs(geo, repX, repY) {
+    const uv = geo.attributes.uv;
+    if (!uv) return;
+    for (let i = 0; i < uv.count; i++) {
+      uv.setXY(i, uv.getX(i) * repX, uv.getY(i) * repY);
     }
-
-    // Outer solid white road edge lines
-    ctx.strokeStyle = '#e0e0e0';
-    ctx.lineWidth = 6;
-    ctx.beginPath();
-    ctx.moveTo(32, 0);
-    ctx.lineTo(32, 512);
-    ctx.moveTo(480, 0);
-    ctx.lineTo(480, 512);
-    ctx.stroke();
-
-    // Center double solid yellow lines
-    ctx.strokeStyle = '#f5b041';
-    ctx.lineWidth = 6;
-    ctx.beginPath();
-    ctx.moveTo(250, 0);
-    ctx.lineTo(250, 512);
-    ctx.moveTo(262, 0);
-    ctx.lineTo(262, 512);
-    ctx.stroke();
-
-    // White dashed lane dividers
-    ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = 5;
-    ctx.setLineDash([28, 28]);
-    ctx.beginPath();
-    ctx.moveTo(140, 0);
-    ctx.lineTo(140, 512);
-    ctx.moveTo(372, 0);
-    ctx.lineTo(372, 512);
-    ctx.stroke();
-
-    const texture = new THREE.CanvasTexture(canvas);
-    texture.wrapS = THREE.RepeatWrapping;
-    texture.wrapT = THREE.RepeatWrapping;
-    return texture;
   }
 
   createRoadSegment(startX, startZ, endX, endZ, width = 16) {
@@ -77,24 +39,12 @@ export class RoadNetwork {
 
     const geo = new THREE.PlaneGeometry(width, length);
     geo.rotateX(-Math.PI / 2);
-
-    const tex = this.roadTexture.clone();
-    tex.repeat.set(1, Math.max(1, length / 16));
-
-    const mat = new THREE.MeshStandardMaterial({
-      map: tex,
-      roughness: 0.85,
-      metalness: 0.1
-    });
-
-    const mesh = new THREE.Mesh(geo, mat);
+    this._scalePlaneUVs(geo, Math.max(1, width / 16), Math.max(1, length / 18));
+    geo.rotateY(angle);
     const midX = (startX + endX) / 2;
     const midZ = (startZ + endZ) / 2;
-    mesh.position.set(midX, 0.02, midZ);
-    mesh.rotation.y = angle;
-    mesh.receiveShadow = true;
-
-    this.scene.add(mesh);
+    geo.translate(midX, 0.014, midZ);
+    this._roadGeos.push(geo);
 
     const road = {
       startX, startZ, endX, endZ, width, length, angle,
@@ -110,48 +60,65 @@ export class RoadNetwork {
       const currX = THREE.MathUtils.lerp(startX, endX, t);
       const currZ = THREE.MathUtils.lerp(startZ, endZ, t);
 
-      // Lane 1 (Forward, right side)
       const l1X = currX + Math.cos(angle) * 4;
       const l1Z = currZ - Math.sin(angle) * 4;
       this.waypoints.push({ x: l1X, z: l1Z, angle: angle, lane: 1 });
 
-      // Lane 2 (Backward, left side)
       const l2X = currX - Math.cos(angle) * 4;
       const l2Z = currZ + Math.sin(angle) * 4;
       this.waypoints.push({ x: l2X, z: l2Z, angle: angle + Math.PI, lane: 2 });
     }
-
-    return mesh;
   }
 
-  createIntersection(x, z, size = 18) {
-    const canvas = document.createElement('canvas');
-    canvas.width = 256;
-    canvas.height = 256;
-    const ctx = canvas.getContext('2d');
-    ctx.fillStyle = '#232529';
-    ctx.fillRect(0, 0, 256, 256);
-
-    // Crosswalk zebra stripes on all 4 edges
-    ctx.fillStyle = '#f0f0f0';
-    for (let i = 24; i < 232; i += 28) {
-      ctx.fillRect(i, 4, 18, 20); // Top
-      ctx.fillRect(i, 232, 18, 20); // Bottom
-      ctx.fillRect(4, i, 20, 18); // Left
-      ctx.fillRect(232, i, 20, 18); // Right
-    }
-
-    const tex = new THREE.CanvasTexture(canvas);
+  createIntersection(x, z, size = 20) {
     const geo = new THREE.PlaneGeometry(size, size);
     geo.rotateX(-Math.PI / 2);
-    const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.9 });
-    const mesh = new THREE.Mesh(geo, mat);
-    mesh.position.set(x, 0.025, z);
-    mesh.receiveShadow = true;
-    this.scene.add(mesh);
+    this._scalePlaneUVs(geo, 1.2, 1.2);
+    geo.translate(x, 0.018, z);
+    this._interGeos.push(geo);
 
     this.intersections.push({ x, z, size });
-    return mesh;
+  }
+
+  finalize() {
+    if (this._roadGeos.length > 0) {
+      const mat = new THREE.MeshStandardMaterial({
+        map: this.roadTexture,
+        normalMap: this.roadNormal,
+        roughnessMap: this.roadRoughness,
+        roughness: 0.44,
+        metalness: 0.16,
+        envMapIntensity: 1.35,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+        polygonOffsetUnits: -1
+      });
+      const mesh = new THREE.Mesh(mergeGeometries(this._roadGeos, false), mat);
+      this._roadGeos.forEach(g => g.dispose());
+      this._roadGeos.length = 0;
+      mesh.receiveShadow = true;
+      this.scene.add(mesh);
+    }
+
+    if (this._interGeos.length > 0) {
+      const mat = new THREE.MeshStandardMaterial({
+        color: 0xe8ecf2,
+        map: this.roadTexture,
+        normalMap: this.roadNormal,
+        roughnessMap: this.roadRoughness,
+        roughness: 0.42,
+        metalness: 0.18,
+        envMapIntensity: 1.4,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2
+      });
+      const mesh = new THREE.Mesh(mergeGeometries(this._interGeos, false), mat);
+      this._interGeos.forEach(g => g.dispose());
+      this._interGeos.length = 0;
+      mesh.receiveShadow = true;
+      this.scene.add(mesh);
+    }
   }
 
   getClosestWaypoint(x, z, targetAngle = null) {
@@ -163,7 +130,6 @@ export class RoadNetwork {
       const dist = Math.hypot(wp.x - x, wp.z - z);
       if (dist < minDist) {
         if (targetAngle !== null) {
-          // Check if direction is reasonably aligned
           const angleDiff = Math.abs(THREE.MathUtils.clamp((wp.angle - targetAngle + Math.PI) % (Math.PI * 2) - Math.PI, -Math.PI, Math.PI));
           if (angleDiff > Math.PI * 0.6) continue;
         }

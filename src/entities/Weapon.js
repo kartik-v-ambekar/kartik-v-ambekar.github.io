@@ -72,6 +72,24 @@ export class WeaponManager {
     // Active projectiles (rockets, tracers)
     this.projectiles = [];
     this.bulletImpacts = [];
+
+    if (!WeaponManager._sparkGeo) {
+      WeaponManager._sparkGeo = new THREE.BoxGeometry(0.06, 0.06, 0.06);
+      WeaponManager._sparkMat = new THREE.MeshBasicMaterial({ color: 0xffaa00 });
+      WeaponManager._tracerMat = new THREE.LineBasicMaterial({ color: 0xffe066, transparent: true, opacity: 0.85 });
+    }
+    this.tracerPool = [];
+    for (let i = 0; i < 6; i++) {
+      const positions = new Float32Array(6);
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+      const line = new THREE.Line(geo, WeaponManager._tracerMat);
+      line.frustumCulled = false;
+      line.visible = false;
+      this.scene.add(line);
+      this.tracerPool.push({ line, positions, geo, timer: 0 });
+    }
+    this._tracerIdx = 0;
   }
 
   get currentWeapon() {
@@ -198,35 +216,35 @@ export class WeaponManager {
   }
 
   createTracer(start, end) {
-    const geo = new THREE.BufferGeometry().setFromPoints([start, end]);
-    const mat = new THREE.LineBasicMaterial({ color: 0xffe066, linewidth: 2, transparent: true, opacity: 0.85 });
-    const line = new THREE.Line(geo, mat);
-    this.scene.add(line);
-
-    setTimeout(() => {
-      this.scene.remove(line);
-      geo.dispose();
-      mat.dispose();
-    }, 60);
+    const slot = this.tracerPool[this._tracerIdx];
+    this._tracerIdx = (this._tracerIdx + 1) % this.tracerPool.length;
+    slot.positions[0] = start.x;
+    slot.positions[1] = start.y;
+    slot.positions[2] = start.z;
+    slot.positions[3] = end.x;
+    slot.positions[4] = end.y;
+    slot.positions[5] = end.z;
+    slot.geo.attributes.position.needsUpdate = true;
+    slot.line.visible = true;
+    slot.timer = 0.065;
   }
 
   createImpactSparks(point) {
-    const sparkCount = 8;
-    const sparks = [];
-    const mat = new THREE.MeshBasicMaterial({ color: 0xffaa00 });
-
+    const sparkCount = 6;
     for (let i = 0; i < sparkCount; i++) {
-      const mesh = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 0.06), mat);
+      if (this.bulletImpacts.length >= 24) {
+        const old = this.bulletImpacts.shift();
+        this.scene.remove(old.mesh);
+      }
+      const mesh = new THREE.Mesh(WeaponManager._sparkGeo, WeaponManager._sparkMat);
       mesh.position.copy(point);
       this.scene.add(mesh);
-      sparks.push({
+      this.bulletImpacts.push({
         mesh,
         vel: new THREE.Vector3((Math.random() - 0.5) * 5, Math.random() * 4, (Math.random() - 0.5) * 5),
-        life: 0.25
+        life: 0.22
       });
     }
-
-    this.bulletImpacts.push(...sparks);
   }
 
   reload() {
@@ -244,6 +262,14 @@ export class WeaponManager {
   }
 
   update(dt) {
+    for (let i = 0; i < this.tracerPool.length; i++) {
+      const tr = this.tracerPool[i];
+      if (tr.timer > 0) {
+        tr.timer -= dt;
+        if (tr.timer <= 0) tr.line.visible = false;
+      }
+    }
+
     // Update rockets
     for (let i = this.projectiles.length - 1; i >= 0; i--) {
       const p = this.projectiles[i];
@@ -270,7 +296,6 @@ export class WeaponManager {
 
       if (sp.life <= 0) {
         this.scene.remove(sp.mesh);
-        sp.mesh.geometry.dispose();
         this.bulletImpacts.splice(i, 1);
       }
     }
